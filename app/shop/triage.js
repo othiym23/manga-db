@@ -199,6 +199,11 @@ function show(rows) {
 // The cards' press guard (triage-robustness D1, shared with 買い物リスト).
 const listPress = pressGuard($("#triage-list"));
 
+// The pane's press guard (design D5): a pane draw that would land during a
+// press on it is owed until the press ends; a forced one stays forced.
+const panePress = pressGuard($("#triage-detail"));
+let paneOwedForce = false;
+
 // Draws `rows` into 候補 in the chosen order.
 function draw(rows) {
   // The chosen row's place in the list pane, put back after (design D3:
@@ -580,13 +585,17 @@ let send = async () => {};
 // to the snapshot at once (D11), the card leaves, and `send` (app.js's sync)
 // sends it. meta.label names the copy in 要確認 as the cart names it; meta.row
 // builds its shop_copy row when no snapshot has it (D11a). Neither is sent.
-async function decide(card, decision) {
-  const row = cardRows.get(card);
-  if (!row) return;
-  if (decision === "dismiss" && !window.confirm(confirmText(row))) return;
-  const buttons = card.querySelectorAll("button");
-  for (const button of buttons) button.disabled = true; // a second tap queues nothing
+// From the list's card or the pane's (ipad-triage-split D4): both are
+// disabled, the list's card leaves (or its closed fold recounts, its cards
+// undrawn), and the choice moves to the item now at its index.
+async function decide(row, decision) {
   const id = row["個別資料_id"];
+  if (deciding.has(id)) return;
+  if (decision === "dismiss" && !window.confirm(confirmText(row))) return;
+  const card = $("#triage-list-pane").querySelector(`article.candidate[data-copy-id="${id}"]`);
+  const pane = $("#triage-detail").querySelector(`article.candidate-detail[data-copy-id="${id}"]`);
+  const buttons = [card, pane].flatMap((node) => [...(node?.querySelectorAll("button") ?? [])]);
+  for (const button of buttons) button.disabled = true; // a second tap queues nothing
   deciding.add(id);
   // A load already in flight read the list, or the outbox, before this
   // decision, so it draws nothing (it would bring the card back), nor does
@@ -606,9 +615,9 @@ async function decide(card, decision) {
     deciding.delete(id);
   }
   loaded = loaded.filter((r) => r["個別資料_id"] !== id); // a re-sort leaves it out
-  const fold = card.closest("details.fold");
-  const group = card.closest("section.group");
-  card.remove();
+  const fold = card ? card.closest("details.fold") : foldHolding(`copy:${id}`);
+  const group = (card ?? fold)?.closest("section.group");
+  card?.remove();
   if (fold) {
     // The fold recounts; it stays folded with two left until the next load
     // (D6), and goes with none.
@@ -619,6 +628,7 @@ async function decide(card, decision) {
   }
   if (group && !group.querySelector("article.candidate, details.fold")) group.remove();
   updateCount();
+  reconcileChoice();
   await send();
 }
 
@@ -813,6 +823,17 @@ function drawPane({ force = false } = {}) {
   if (!split.matches) return;
   const key = resolved ? (chosen?.key ?? null) : null;
   if (!force && key !== null && key === paneKey && key.startsWith("copy:")) return;
+  // A press on the pane's button in progress: the draw is owed until it
+  // ends, so its click lands on the button it began on (design D5).
+  if (panePress.pressing()) {
+    paneOwedForce ||= force;
+    panePress.owe(() => {
+      const owedForce = paneOwedForce;
+      paneOwedForce = false;
+      drawPane({ force: owedForce });
+    });
+    return;
+  }
   const body = $("#triage-detail .detail-body");
   const empty = $("#triage-detail .detail-empty");
   let node = null;
@@ -853,8 +874,14 @@ export function initTriage({ send: sync }) {
   initSort();
   $("#triage-list").addEventListener("click", (event) => {
     const button = event.target.closest("button[data-action]");
-    const card = button?.closest("article.candidate");
-    if (card) decide(card, button.dataset.action);
+    const row = cardRows.get(button?.closest("article.candidate"));
+    if (row) decide(row, button.dataset.action);
+  });
+  // The pane's actions (design D4): the same decision, from its card.
+  $("#triage-detail").addEventListener("click", (event) => {
+    const button = event.target.closest("button[data-action]");
+    const row = cardRows.get(button?.closest("article.candidate-detail"));
+    if (row) decide(row, button.dataset.action);
   });
   // A tap on a row chooses it, in the split only (design D2); a tap on a
   // closed fold's summary lets it open, then chooses its first card.

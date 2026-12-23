@@ -25,7 +25,7 @@ Size: about 5.5 hours. No schema change, no NDL request.
       `test_triage_empty_list_says_so`,
       `test_triage_list_cleared_when_session_drops` and
       `test_triage_offline_says_so_and_reloads_on_reconnect` (plan Task 3)
-- [ ] 2.4 Deciding from the pane: `test_triage_split_choice`, and the split pass
+- [x] 2.4 Deciding from the pane: `test_triage_split_choice`, and the split pass
       in `test_triage_decisions_set_status` (plan Task 4)
 - [ ] 2.5 要確認 items in the pane: the split passes in
       `test_kept_adds_ask_for_owner`, `test_publisher_variants_listed` and

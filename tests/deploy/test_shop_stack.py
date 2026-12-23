@@ -3821,6 +3821,43 @@ TRIAGE_REDRAWN_OR_OWED = """() => window.__redrawn
 CANDIDATES_ROUTE = re.compile(r".*/rest/v1/discovery_candidates.*")
 
 
+def _press_across_reload(page, decide, decided, button) -> None:
+    """`decide()` reloads 新刊 by its sync; that reload's request is held,
+    `button` is pressed, the reload comes due and redraws (or is owed), then
+    the press ends (#453; triage-robustness D1, D2)."""
+    held, holding = [], {"on": True}
+
+    def hold(route):
+        if holding["on"]:
+            held.append(route)
+        else:
+            route.continue_()
+
+    page.route(CANDIDATES_ROUTE, hold)
+    try:
+        decide()
+        expect(decided).to_have_count(0)
+        page.evaluate(WATCH_TRIAGE_REDRAW)
+        deadline = time.monotonic() + 15
+        while not held:
+            assert time.monotonic() < deadline, "the decision asked for no reload"
+            page.wait_for_timeout(50)
+        button.scroll_into_view_if_needed()
+        box = button.bounding_box()
+        assert box
+        page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+        page.mouse.down()
+        assert not page.evaluate("window.__redrawn"), "the reload was not held"
+        holding["on"] = False
+        for route in held:
+            route.continue_()
+        page.wait_for_function(TRIAGE_REDRAWN_OR_OWED)
+        page.mouse.up()
+    finally:
+        holding["on"] = False
+        page.unroute(CANDIDATES_ROUTE, hold)
+
+
 def test_triage_decisions_set_status(stack, no_candidates, shop_signed_in):
     """買いたい, 後で and 見送り (asked first, in the old wording): each card
     leaves at once, and the sync sets want and queued, and deletes the
@@ -3863,38 +3900,47 @@ def test_triage_decisions_set_status(stack, no_candidates, shop_signed_in):
     expect(cards["79"]).to_have_count(0)
     # 「70」's decision reloads 新刊; its request is held, 後で on 「71」 is
     # pressed, the reload comes due, then the press ends.
-    held, holding = [], {"on": True}
-
-    def hold(route):
-        if holding["on"]:
-            held.append(route)
-        else:
-            route.continue_()
-
-    page.route(CANDIDATES_ROUTE, hold)
+    _press_across_reload(
+        page,
+        lambda: _choose(cards["70"], "want"),
+        cards["70"],
+        cards["71"].locator("button[data-action=queued]"),
+    )
+    expect(cards["71"]).to_have_count(0)
+    # The same at 1180, pressing 後で in the detail pane (spec: A pane tap
+    # that spans a reload; design D5): 「86」's decision chooses 「88」, and
+    # 後で on 「88」 is held across 「86」's reload. Added once 「71」's pass is
+    # over (a write during it can fail to serialize).
+    _sync_idle(page)
+    split = {
+        v: add_candidate(
+            stack,
+            v,
+            _isbn13(f"9784000000{v}"),
+            work=f"{TRIAGE_TITLE}{v}",
+            release_date=f"2027-05-0{9 - int(v) % 10}",
+        )
+        for v in ("86", "88")
+    }
+    detail = page.locator("#triage-detail")
+    page.set_viewport_size(SPLIT_VIEWPORT)
     try:
-        _choose(cards["70"], "want")
-        expect(cards["70"]).to_have_count(0)
-        page.evaluate(WATCH_TRIAGE_REDRAW)
-        deadline = time.monotonic() + 15
-        while not held:
-            assert time.monotonic() < deadline, "70's pass asked for no reload"
-            page.wait_for_timeout(50)
-        later = cards["71"].locator("button[data-action=queued]")
-        later.scroll_into_view_if_needed()
-        box = later.bounding_box()
-        assert box
-        page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
-        page.mouse.down()
-        assert not page.evaluate("window.__redrawn"), "the reload was not held"
-        holding["on"] = False
-        for route in held:
-            route.continue_()
-        page.wait_for_function(TRIAGE_REDRAWN_OR_OWED)
-        page.mouse.up()
+        _open_triage(page)
+        _candidate_card(page, split["86"]).click()
+        expect(detail.locator("article")).to_have_attribute(
+            "data-copy-id", str(split["86"])
+        )
+        _press_across_reload(
+            page,
+            lambda: detail.locator("button[data-action=want]").click(),
+            _candidate_card(page, split["86"]),
+            detail.locator(
+                f'article[data-copy-id="{split["88"]}"] button[data-action=queued]'
+            ),
+        )
+        expect(_candidate_card(page, split["88"])).to_have_count(0)
     finally:
-        holding["on"] = False
-        page.unroute(CANDIDATES_ROUTE, hold)
+        page.set_viewport_size(SHOP_VIEWPORT)
     expect(cards["71"]).to_have_count(0)
     dialogs = []
 
@@ -3908,6 +3954,8 @@ def test_triage_decisions_set_status(stack, no_candidates, shop_signed_in):
     assert dialogs == [("confirm", f"「{TRIAGE_TITLE}」 72を見送りますか？")]
     _await_status(page, stack, ids["70"], "want")
     _await_status(page, stack, ids["71"], "queued")
+    _await_status(page, stack, split["86"], "want")
+    _await_status(page, stack, split["88"], "queued")
     _await_gone(page, stack, ids["72"])
     with psycopg.connect(stack["dsn"]) as conn:
         assert conn.execute(
@@ -4832,73 +4880,138 @@ def _reopened(page) -> None:
 
 
 def test_triage_split_choice(stack, no_candidates, shop_signed_in):
-    """The choice survives a reload (spec client/triage-page: Chosen again
-    after a relaunch; Decided elsewhere meanwhile; design D3). Three cards,
-    then a fold of three: the third card is chosen again after a reload; the
-    second, set to `want` elsewhere, gives way to the one after it; and a
-    card inside the fold is chosen again with its fold opened."""
+    """Deciding from the pane chooses the next item, and the choice survives
+    a reload (spec client/triage-page: Deciding from the pane; 見送り asks
+    first in the pane; The next one is chosen; The next item is a closed fold;
+    Inside an open fold; The last one decided; Touch alone; Chosen again after
+    a relaunch; Decided elsewhere meanwhile; design D3, D4). The world: cards
+    A, B and C, then a fold of 巻次 1–4, then a fold of 巻次 7–9, then D last.
+    Every step is a tap; no key is sent."""
     page = shop_signed_in
-    isbn = iter(_isbn13(f"9784774{n:05d}") for n in range(10))
-    for n in (1, 2, 3):
-        add_candidate(
+    isbn = iter(_isbn13(f"9784774{n:05d}") for n in range(20))
+    cards = {
+        name: add_candidate(
             stack,
             "1",
             next(isbn),
-            work=f"{SPLIT_TITLE}選択{n}",
-            release_date=f"2027-02-0{n}",
+            work=f"{SPLIT_TITLE}選択{name}",
+            release_date=f"2027-03-0{3 - n}",
         )
-    serial = [
-        add_candidate(
+        for n, name in enumerate("ABC")
+    }
+    # 試験社二's シリーズ group comes before its no-シリーズ group (D5), and
+    # in each fold the newest is first: 巻次 1, and 巻次 7.
+    first_fold = {
+        n: add_candidate(
             stack,
             str(n),
             next(isbn),
             work=f"{SPLIT_TITLE}選択連載",
             publisher="試験社二",
             series=SPLIT_SERIES,
-            release_date=f"2026-12-0{n}",
+            release_date=f"2027-01-0{5 - n}",
         )
-        for n in (1, 2, 3)
-    ]
+        for n in (1, 2, 3, 4)
+    }
+    second_fold = {
+        n: add_candidate(
+            stack,
+            str(n),
+            next(isbn),
+            work=f"{SPLIT_TITLE}選択続刊",
+            publisher="試験社二",
+            release_date=f"2026-12-{20 - n:02d}",
+        )
+        for n in (7, 8, 9)
+    }
+    last = add_candidate(
+        stack,
+        "1",
+        next(isbn),
+        work=f"{SPLIT_TITLE}選択D",
+        publisher="試験社二",
+        release_date="2026-11-01",
+    )
     list_pane = page.locator("#triage-list-pane")
+    detail = page.locator("#triage-detail")
+    statuses = {}
+
+    def row(copy_id):
+        return list_pane.locator(f'article.candidate[data-copy-id="{copy_id}"]')
+
+    def tap(action, copy_id, status):
+        detail.locator(f"button[data-action={action}]").click()
+        expect(row(copy_id)).to_have_count(0)
+        statuses[copy_id] = status
+
     page.set_viewport_size(SPLIT_VIEWPORT)
     try:
         _open_triage(page)
-        order = list_pane.locator(
-            "#triage-list > section > article.candidate"
-        ).evaluate_all("(all) => all.map((c) => Number(c.dataset.copyId))")
-        assert len(order) == 3, order
-        first, second, third = order
-        title = {first: "選択3", second: "選択2", third: "選択1"}
+        _split_chosen(page, cards["A"], f"{SPLIT_TITLE}選択A 1")
+        tap("want", cards["A"], "want")
+        _split_chosen(page, cards["B"], f"{SPLIT_TITLE}選択B 1")
+        # 見送り, the question cancelled: B is still listed and chosen, and
+        # nothing is queued for it.
+        dialogs = []
 
-        def row(copy_id):
-            return list_pane.locator(f'article.candidate[data-copy-id="{copy_id}"]')
+        def cancel(dialog):
+            dialogs.append(dialog.message)
+            dialog.dismiss()
 
-        _split_chosen(page, first, f"{SPLIT_TITLE}{title[first]} 1")
-        # The third, chosen, is chosen again after a reload.
-        row(third).click()
-        _split_chosen(page, third, f"{SPLIT_TITLE}{title[third]} 1")
+        page.once("dialog", cancel)
+        detail.locator("button[data-action=dismiss]").click()
+        assert dialogs == [f"「{SPLIT_TITLE}選択B」 1を見送りますか？"]
+        expect(row(cards["B"])).to_be_visible()
+        _split_chosen(page, cards["B"], f"{SPLIT_TITLE}選択B 1")
+        expect(detail.locator("button[data-action=dismiss]")).to_be_enabled()
+        assert [d for d in page.evaluate(READ_DECISIONS) if d[1] == cards["B"]] == []
+        tap("queued", cards["B"], "queued")
+        _split_chosen(page, cards["C"], f"{SPLIT_TITLE}選択C 1")
+        # The next item is the closed fold: it opens to its first candidate.
+        tap("want", cards["C"], "want")
+        folds = list_pane.locator("details.fold")
+        expect(folds.nth(0)).to_have_attribute("open", "")
+        _split_chosen(page, first_fold[1], f"{SPLIT_TITLE}選択連載 1")
+        # Inside an open fold, the next candidate in it.
+        folds.nth(1).locator("summary").click()
+        row(second_fold[7]).click()
+        _split_chosen(page, second_fold[7], f"{SPLIT_TITLE}選択続刊 7")
+        tap("queued", second_fold[7], "queued")
+        _split_chosen(page, second_fold[8], f"{SPLIT_TITLE}選択続刊 8")
+        # The last one decided: the item before it.
+        row(last).click()
+        _split_chosen(page, last, f"{SPLIT_TITLE}選択D 1")
+        tap("queued", last, "queued")
+        _split_chosen(page, second_fold[9], f"{SPLIT_TITLE}選択続刊 9")
+        # Touch alone: chosen by a tap, 調べる tapped.
+        row(first_fold[2]).click()
+        _split_chosen(page, first_fold[2], f"{SPLIT_TITLE}選択連載 2")
+        tap("research", first_fold[2], "research")
+        _split_chosen(page, first_fold[3], f"{SPLIT_TITLE}選択連載 3")
+        _from_menu(page, "#send")
+        for copy_id, status in statuses.items():
+            _await_status(page, stack, copy_id, status)
+        _sync_idle(page)
+        # 巻次 3, chosen inside its fold, is chosen again after a reload, its
+        # fold opened (folds start closed when 新刊 is shown).
         _reopened(page)
-        _split_chosen(page, third, f"{SPLIT_TITLE}{title[third]} 1")
-        # The second, chosen, then set to want on another device: after a
-        # reload the item now at its place, the third, is chosen.
-        row(second).click()
-        _split_chosen(page, second, f"{SPLIT_TITLE}{title[second]} 1")
+        expect(folds.nth(0)).to_have_attribute("open", "")
+        expect(row(first_fold[3])).to_be_visible()
+        _split_chosen(page, first_fold[3], f"{SPLIT_TITLE}選択連載 3")
+        # 巻次 8 and 9, two left, are cards after the reload. 8, chosen, then
+        # set to want on another device: after a reload the item now at its
+        # place, 9, is chosen; and chosen again after another.
+        row(second_fold[8]).click()
+        _split_chosen(page, second_fold[8], f"{SPLIT_TITLE}選択続刊 8")
         with psycopg.connect(stack["dsn"]) as conn:
-            conn.execute("UPDATE 個別資料 SET status = 'want' WHERE id = %s", (second,))
+            conn.execute(
+                "UPDATE 個別資料 SET status = 'want' WHERE id = %s", (second_fold[8],)
+            )
         _reopened(page)
-        expect(row(second)).to_have_count(0)
-        _split_chosen(page, third, f"{SPLIT_TITLE}{title[third]} 1")
-        # A card inside the fold, chosen, is chosen again after a reload,
-        # its fold opened (folds start closed when 新刊 is shown).
-        fold = list_pane.locator("details.fold")
-        fold.locator("summary").click()
-        _split_chosen(page, serial[2], f"{SPLIT_TITLE}選択連載 3")
-        row(serial[1]).click()
-        _split_chosen(page, serial[1], f"{SPLIT_TITLE}選択連載 2")
+        expect(row(second_fold[8])).to_have_count(0)
+        _split_chosen(page, second_fold[9], f"{SPLIT_TITLE}選択続刊 9")
         _reopened(page)
-        expect(fold).to_have_attribute("open", "")
-        expect(row(serial[1])).to_be_visible()
-        _split_chosen(page, serial[1], f"{SPLIT_TITLE}選択連載 2")
+        _split_chosen(page, second_fold[9], f"{SPLIT_TITLE}選択続刊 9")
     finally:
         page.set_viewport_size(SHOP_VIEWPORT)
 
@@ -4912,16 +5025,16 @@ def test_triage_list_cleared_when_session_drops(stack, no_candidates, shop_signe
     # drops: it must empty with the list (Review Focus 3).
     page.set_viewport_size(SPLIT_VIEWPORT)
     try:
-        copy_id, card = _listed_candidate(stack, page, "77", _isbn13("978400000077"))
+        copy_id, _ = _listed_candidate(stack, page, "77", _isbn13("978400000077"))
         detail = page.locator("#triage-detail")
         expect(detail.locator("article.candidate-detail")).to_have_attribute(
             "data-copy-id", str(copy_id)
         )
         with _aal1_session(page, stack["keys"]["ANON_KEY"]):
             # No route: the pass's own aal2 probe is refused at aal1, and that
-            # refusal is what leads to #otp. The list's button is hidden in
-            # the split, so it is clicked by script.
-            card.locator("button[data-action=want]").dispatch_event("click")
+            # refusal is what leads to #otp. In the split the decision is the
+            # pane's.
+            detail.locator("button[data-action=want]").click()
             expect(page.locator("#otp")).to_be_visible()
             assert page.locator("#triage-list").inner_html().strip() == ""
             assert page.locator("article.candidate").count() == 0
