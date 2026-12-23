@@ -28,6 +28,11 @@ answers into the delta: the row's edition and 「発売日未定」, the pane's 
 order, the move at once after a link or withdrawal (with a new scenario, "A kept
 add withdrawn offline"), and the letter keys.
 
+**Gate 3 approved by the owner on 2026-12-23.** The shop's text rule
+(textContent, `data-i18n` or `t()`, never `innerHTML` for data) replaces the
+brief's `el`/`t`/`say`, which exist only in the desk page: a correction of
+Claude's brief, not an owner question.
+
 ## Global Constraints
 
 - **Version control:** jj only, in the workspace
