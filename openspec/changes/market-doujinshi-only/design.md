@@ -1,5 +1,11 @@
 # Design: market-doujinshi-only
 
+**Gate approved by the owner on 2026-12-23 (light path: proposal, spec delta,
+design and tasks together).** Answers: 1. yes, one 「カゴの中」 group above
+the サークル groups; 2. the filter unchanged, as recommended; 3. the generic
+empty state. The REMOVED+ADDED delta shape and the overlap with doujinshi-entry
+needed no owner decision.
+
 Light path. D1 and D3 are the owner's decisions of 2026-12-23; D2 and D4–D6 are
 proposals for the gate.
 
