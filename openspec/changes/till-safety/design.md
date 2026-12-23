@@ -33,12 +33,13 @@ Stack tests in WebKit, on main 26190b71:
 
 ### D1. The new line takes the focus only if the owner hasn't moved
 
-When 「＋ その他の明細」 is tapped, the handler starts watching `focusin` and
-`input` on the document. After its redraw, it focuses the new line's 品名 only
-if neither event has reached any element other than the button. A `focusin`
-means the owner tapped another field. An `input` means the owner went on typing
-in the field that already had the focus: Safari doesn't focus a button when it
-is tapped, so a field may keep the focus through the tap.
+When 「＋ その他の明細」 is tapped, the handler starts watching `pointerdown`,
+`focusin` and `input` on the document, in the capture phase. After its redraw,
+it focuses the new line's 品名 only if none of them has reached any element
+other than the button. A `focusin` means the owner tapped another field. Safari
+doesn't focus a button when it is tapped, so a field may keep the focus through
+the tap: an `input` means the owner went on typing in it, and a `pointerdown`
+means the owner tapped it again, which fires no `focusin`.
 
 The alternatives were:
 
@@ -53,7 +54,7 @@ The alternatives were:
 
 That Safari on iOS keeps the focus in a field when a button is tapped comes from
 documentation, and hasn't been checked on the phone (live-api-shapes). D1
-doesn't depend on it: an `input` or `focusin` blocks the move in either case.
+doesn't depend on it: any of the three events blocks the move in either case.
 
 ### D2. The board's fields are saved in one `prefs` record
 
@@ -62,7 +63,8 @@ field it keeps the value, whether the owner set it (`touched`), and for the
 rate, the 計算値 mark. For each line, keyed by its line key (`copy:<id>`,
 `isbn:…`, `jan:…`, `other:…`), it keeps the typed fields. `refreshBoard`, which
 runs after every input, change and redraw, writes the record. So do changes the
-app makes itself: a tidied amount, 「割引を全明細に」, 「ボードに戻す」.
+app makes itself: a tidied amount, 「割引を全明細に」, 「ボードに戻す」. A
+record equal to the one last written is not written again.
 
 The alternatives were:
 
@@ -76,17 +78,20 @@ The alternatives were:
 
 ### D3. Restored once, before anything is saved
 
-The record is read once per page, as `boardMemory` is. The first `renderBoard`
-applies it through the paths that 「ボードに戻す」 uses already. The store goes
-through `restoredStore`, the plan through `restoredPlan`, and each line's fields
-through `restoredFields`, which fill only blank fields. A field the owner had
-touched is set and marked touched again. A field the owner hadn't touched gets
-no saved value, so `applyStoreDefaults` and `applyTaxFigures` calculate it
-again: the prefilled tax and the calculated rate go on following the total.
-Restored money fields are tidied (¥90), as leaving the field would tidy them.
-Until the record has been applied, `refreshBoard` doesn't write it, so a draw at
-launch can't overwrite the receipt with a blank board. Saved fields for a line
-that is no longer on the board are dropped.
+The record is read once per page, as `boardMemory` is, and the list's draw
+awaits both reads before `renderBoard`. The first `renderBoard` applies it
+through the paths that 「ボードに戻す」 uses already. The store goes through
+`restoredStore`, the plan through `restoredPlan`, and each line's fields through
+`restoredFields`, which fill only blank fields. A field the owner had touched is
+set and marked touched again. A field the owner hadn't touched gets no saved
+value, so `applyStoreDefaults` and `applyTaxFigures` calculate it again: the
+prefilled tax and the calculated rate go on following the total. Restored money
+fields are tidied (¥90), as leaving the field would tidy them. Until the record
+has been applied, `refreshBoard` doesn't write it, so a draw at launch can't
+overwrite the receipt with a blank board. If the read fails, the record may
+still hold a receipt, so it is not written until the owner has typed something
+on the board. Saved fields for a line that is no longer on the board are
+dropped.
 
 ### D4. A reset board saves a blank record
 
@@ -94,6 +99,15 @@ that is no longer on the board are dropped.
 `refreshBoard`, which saves the board as it now is: blank, with the store and
 plan kept only after 「会計をクリア」. Nothing of the old receipt is left to
 restore.
+
+Both handlers await IndexedDB before `resetBoard` (the list's redraw, and for a
+clear, each line's removal), and a reload in that window must not bring the
+receipt back. So the record is forgotten first. A recording deletes it in
+`recordPurchase`'s own transaction, the one that queues the purchase (`enqueue`
+covers `prefs`). A clear writes a record holding only the store and plan before
+its first await. Until `resetBoard`, `refreshBoard` writes nothing, since the
+board still shows the old receipt. A recording or clear that fails is kept
+again.
 
 ### D5. The app reopens on 会計 while a receipt is being entered
 
@@ -138,5 +152,7 @@ they need.
 | The app reopens on 会計 while a receipt is entered | `test_board_kept_across_reload` (the board is shown after the reload, with no menu tap)       |
 | Otherwise the app opens on the shopping list       | `test_triage_reopen_rule` (an empty board), `test_board_kept_across_reload` (after recording) |
 
-The red check for D1 switches off only the `focusin`/`input` guard. For D3, it
-switches off only the restore, and for D5 only the choice of 会計 at launch.
+The red checks for D1 switch off only the `input` guard, and then only the
+`pointerdown` guard. For D3, the red check switches off only the restore. For
+D4, it switches off only the forgetting in `recordPurchase`, and for D5 only the
+choice of 会計 at launch.

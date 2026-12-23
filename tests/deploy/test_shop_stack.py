@@ -613,11 +613,13 @@ def shop_signed_in(stack, shop_aal2_context):
     _app_shown(page)
     yield page
     # The preset, filter, queue and cart are kept on the device; the next
-    # test starts from the want list with no filter and nothing queued. A
-    # test that closed its page is reset from a new one.
-    if page.is_closed():
-        page = shop_aal2_context.new_page()
-        page.goto(SHOP)
+    # test starts from the want list with no filter and nothing queued. Reset
+    # from a page of the same origin with no app running (config.js), so no
+    # booting app writes a record back after the reset.
+    if not page.is_closed():
+        page.close()
+    page = shop_aal2_context.new_page()
+    page.goto(f"{SHOP}config.js")
     page.evaluate(RESET_DEVICE)
     page.close()
 
@@ -2247,6 +2249,35 @@ HOLD_SHOP_COPY = """() => {
   IDBObjectStore.prototype.get = function (key) {
     const request = get.call(this, key);
     if (this.name === "snapshot" && key === "shop_copy" && !window.__release) {
+      window.__held += 1;
+      const store = this;
+      const spin = () => {
+        if (!window.__release) get.call(store, key).onsuccess = spin;
+      };
+      spin();
+    }
+    return request;
+  };
+}"""
+
+# As HOLD_SHOP_COPY, but armed only once a purchase's transaction commits:
+# a read held earlier (a sync's redraw) would keep its read-only transaction
+# on `snapshot` open and block the purchase's own (till-safety D4).
+HOLD_AFTER_PURCHASE = """() => {
+  window.__release = false;
+  window.__held = 0;
+  let queued = false;
+  const add = IDBObjectStore.prototype.add;
+  IDBObjectStore.prototype.add = function (value, key) {
+    if (this.name === "outbox" && value?.kind === "purchase") {
+      this.transaction.addEventListener("complete", () => { queued = true; });
+    }
+    return add.call(this, value, key);
+  };
+  const get = IDBObjectStore.prototype.get;
+  IDBObjectStore.prototype.get = function (key) {
+    const request = get.call(this, key);
+    if (queued && this.name === "snapshot" && key === "shop_copy" && !window.__release) {
       window.__held += 1;
       const store = this;
       const spin = () => {
@@ -9663,12 +9694,31 @@ def test_board_other_line_keeps_typing(stack, world, shop_signed_in):
     expect(page.locator("#tax")).to_have_value("90")
     expect(other.locator("[data-field=label]")).to_have_value("")
     expect(page.locator("#tax")).to_be_focused()
+    # The field that keeps the focus through the tap (Safari doesn't focus a
+    # tapped button; Playwright's WebKit click does, so the tap is a click
+    # event alone): typing in it, and tapping it again, fire no focusin.
+    receipt = page.locator("#receipt")
+    for count, act, then, value in (
+        (2, lambda: page.keyboard.type("1"), "", "^1$"),  # the input guard
+        # The pointerdown guard; the tap may put the caret before the 1.
+        (3, lambda: page.click("#receipt"), "2", "^(12|21)$"),
+    ):
+        receipt.focus()
+        page.evaluate(HOLD_SHOP_COPY)
+        try:
+            page.locator("#add-other").dispatch_event("click")
+            page.wait_for_function("() => window.__held > 0")
+            act()
+        finally:
+            page.evaluate("() => { window.__release = true; }")
+        expect(other).to_have_count(count)
+        page.keyboard.type(then)
+        expect(receipt).to_be_focused()
+        expect(receipt).to_have_value(re.compile(value))
     # With no other tap, the new line takes the focus.
     page.click("#add-other")
-    expect(page.locator("#board-lines li[data-other]")).to_have_count(2)
-    expect(
-        page.locator("#board-lines li[data-other]").nth(1).locator("[data-field=label]")
-    ).to_be_focused()
+    expect(other).to_have_count(4)
+    expect(other.last.locator("[data-field=label]")).to_be_focused()
 
 
 def test_board_kept_across_reload(stack, world, shop_signed_in):
@@ -9697,12 +9747,19 @@ def test_board_kept_across_reload(stack, world, shop_signed_in):
     expect(page.locator("#board-lines li")).to_have_count(len(before["lines"]))
     after = page.evaluate(BOARD_FIELDS)
     assert after == {**before, "tax": "¥90"}  # tidied as it is restored
-    # Recorded: nothing of it is kept, and the app reopens on the list.
+    # Recorded: nothing of it is kept, and the app reopens on the list, even
+    # after a reload while the purchase's redraw is still under way.
+    page.evaluate(HOLD_AFTER_PURCHASE)
     page.click("#board button[type=submit]")
-    _await_status(page, stack, copy, "purchased")
-    expect(page.locator("#board-lines li")).to_have_count(0)
+    # Queued (the note follows recordPurchase); the redraw before
+    # resetBoard waits on the held read.
+    expect(page.locator("#board-recorded")).to_be_visible()
+    page.wait_for_function("() => window.__held > 0")
+    lines = page.locator("#board-lines li")
+    expect(lines).to_have_count(len(before["lines"]))  # not redrawn yet
     page.reload()
     _app_shown(page)
+    _await_status(page, stack, copy, "purchased")
     expect(page.locator("#view-list")).to_be_visible()
     _open_board(page)
     expect(page.locator("#receipt")).to_have_value("")

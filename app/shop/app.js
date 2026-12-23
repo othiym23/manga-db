@@ -51,6 +51,7 @@ import {
   boardIsbns,
   boardLineKeys,
   boardMemberPlan,
+  boardKeptRead,
   boardMemoryRead,
   boardOthers,
   chooseBoardStore,
@@ -58,6 +59,7 @@ import {
   closePlanForm,
   confirmCount,
   discountEveryLine,
+  forgetReceipt,
   dropLocalStores,
   IN_CART,
   labelOf,
@@ -73,6 +75,7 @@ import {
   purchaseSummary,
   readBoard,
   recordPurchase,
+  keepReceiptAgain,
   receiptBeingEntered,
   refreshBoard,
   removeBoardIsbn,
@@ -587,6 +590,7 @@ async function drawList(draw) {
   $("#empty").hidden = rows.length + books.length > 0;
   const doujinshiInMarketOrder = [...doujinshi].sort(compareDoujinshi(circles));
   await boardMemoryRead();
+  await boardKeptRead(); // the receipt kept across a reload (till-safety D3)
   const isbnLines = await boardIsbns();
   renderBoard(copies, stores, filter, isbnLines, doujinshiInMarketOrder, replaced, {
     others: await boardOthers(),
@@ -804,24 +808,24 @@ $("#plan-form").addEventListener("keydown", (event) => {
 // 「＋ その他の明細」: an uncatalogued line (a bag, goods, a magazine, a
 // 同人誌 with no record), its label to be typed. The new line is focused
 // after its redraw only if the owner hasn't moved on meanwhile (till-safety
-// D1, #441): a focusin elsewhere is a tap on another field, and an input is
-// typing in the field that kept the focus (Safari doesn't focus a tapped
+// D1, #441): a pointerdown or focusin elsewhere is a tap on another field
+// (or on the field that has the focus, which fires no focusin), and an input
+// is typing in the field that kept the focus (Safari doesn't focus a tapped
 // button).
 $("#add-other").addEventListener("click", async (event) => {
   const button = event.currentTarget;
   let moved = false;
   const watch = (seen) => {
-    if (seen.target !== button) moved = true;
+    if (!button.contains(seen.target)) moved = true;
   };
-  document.addEventListener("focusin", watch, true);
-  document.addEventListener("input", watch, true);
+  const events = ["pointerdown", "focusin", "input"];
+  for (const type of events) document.addEventListener(type, watch, true);
   let key;
   try {
     key = await addBoardOther();
     await renderList();
   } finally {
-    document.removeEventListener("focusin", watch, true);
-    document.removeEventListener("input", watch, true);
+    for (const type of events) document.removeEventListener(type, watch, true);
   }
   if (moved) return;
   document
@@ -1083,6 +1087,9 @@ $("#clear-board").addEventListener("click", async () => {
   if (clearing || !window.confirm(t("confirmClearBoard"))) return;
   clearing = true;
   let queued = false;
+  // Forgotten before the first await, so a reload meanwhile doesn't bring
+  // the cleared receipt back (till-safety D4).
+  forgetReceipt({ keepStore: true });
   try {
     for (const li of [...document.querySelectorAll("#board-lines li")]) {
       const { lineKey, copyId } = li.dataset;
@@ -1098,7 +1105,8 @@ $("#clear-board").addEventListener("click", async () => {
     resetBoard(filter, { keepStore: true });
   } catch (error) {
     // A line that failed (a quota error, say): the board shows what is
-    // left, so the lines already cleared don't linger.
+    // left, so the lines already cleared don't linger, and is kept again.
+    keepReceiptAgain();
     await renderList();
     throw error;
   } finally {
