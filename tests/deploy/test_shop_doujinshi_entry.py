@@ -152,7 +152,7 @@ def _await_sent(page, timeout_ms: int = 20_000) -> None:
 def _entered(stack, title: str) -> dict:
     """The 同人誌 titled `title`: its circles' names in order, its
     publication date, and its one copy's status, purchase day in Japan and
-    purchase_item count."""
+    purchase_item count, and the 回次 of its event (or None)."""
     with psycopg.connect(stack["dsn"]) as conn:
         book, published = conn.execute(
             "SELECT id, publication_date FROM 同人誌 WHERE title = %s", (title,)
@@ -173,12 +173,18 @@ def _entered(stack, title: str) -> dict:
         (items,) = conn.execute(
             "SELECT count(*) FROM purchase_item WHERE 個別資料_id = %s", (copy,)
         ).fetchone()
+        event = conn.execute(
+            "SELECT r.回次 FROM 同人誌_即売会_回次 AS l JOIN 即売会_回次 AS r "
+            "ON r.id = l.即売会_回次_id WHERE l.同人誌_id = %s",
+            (book,),
+        ).fetchone()
     return {
         "circles": circles,
         "published": published,
         "status": status,
         "day": day,
         "items": items,
+        "event": event[0] if event else None,
     }
 
 
@@ -261,6 +267,7 @@ def test_entry_offline_at_the_event(stack, world, doujinshi, shop_aal2_context, 
             "status": "purchased",
             "day": datetime(2026, 12, 30).date(),
             "items": 0,
+            "event": 109,
         }
         assert _entered(stack, cat)["circles"] == [NEKO]
         assert _entered(stack, cat)["status"] == "want"
@@ -335,6 +342,11 @@ def test_entry_dates_and_pending(stack, world, entry_events, shop_signed_in):
     expect(page.locator("#entry-round")).to_have_value("")
     today = page.locator("#entry-date").input_value()
     expect(_status(page, "purchased")).to_have_attribute("aria-pressed", "true")
+    # Its debut event may still be chosen (D8, Gate 2 answer 1): 「既刊」
+    # stays on, and the date stays the purchase date, not the event's days.
+    _event(page, 120)
+    expect(page.locator("#entry-back-issue")).to_be_checked()
+    expect(page.locator("#entry-date")).to_have_value(today)
     back = f"{TITLE}既刊の本"
     page.fill("#entry-title", back)
     _rating(page, "All ages")
@@ -343,6 +355,10 @@ def test_entry_dates_and_pending(stack, world, entry_events, shop_signed_in):
     got = _entered(stack, back)
     assert got["published"] is None, got
     assert (got["status"], str(got["day"])) == ("purchased", today), got
+    assert got["event"] == 120, got
+    # A debut event is not the event last used at: 110 is still prefilled.
+    _open_form(page)
+    expect(page.locator("#entry-round")).to_have_value("110")
 
 
 def test_entry_checks_on_device(stack, world, doujinshi, shop_signed_in):

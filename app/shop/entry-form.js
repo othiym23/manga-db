@@ -109,18 +109,21 @@ function saveDraft() {
   put("prefs", state, DRAFT).catch(() => {});
 }
 
-// The iteration typed, and the date control it gives (D14).
+// The iteration typed, and the date control it gives (D14). A 既刊's event
+// is its debut, not where it is bought, so its date is any date (D8).
 function dateControl() {
   const iteration =
-    state.event == null || !state.round
+    state.backIssue || state.event == null || !state.round
       ? null
       : iterationOf(data.iterations, state.event, state.round);
   return dateChoice(scheduleDays(iteration), today());
 }
 
 // The event or 回次 changed: the date is chosen again, and the status
-// follows it until the owner chooses one.
+// follows it until the owner chooses one. A 既刊's date is its purchase
+// date, which its debut event says nothing about, so it stays (D8).
 function eventChanged() {
+  if (state.backIssue) return;
   state.date = dateControl().chosen;
   dateChanged();
 }
@@ -419,7 +422,9 @@ async function submit() {
     });
     const ids = await localIds(payload);
     const rows = localRows(payload, ids, data);
-    const lastEvent = event ? { 即売会_id: event.id, 回次: Number(state.round) } : null;
+    // A 既刊's event is its debut, not the event the owner is at (D8).
+    const lastEvent =
+      event && !state.backIssue ? { 即売会_id: event.id, 回次: Number(state.round) } : null;
     await enqueue(
       "doujinshi",
       payload,
@@ -504,7 +509,6 @@ export function initEntryForm(given) {
   reading.addEventListener("compositionend", convert);
   $("#entry-event").addEventListener("change", (event) => {
     state.event = event.target.value === "" ? null : Number(event.target.value);
-    if (state.event != null) state.backIssue = false;
     eventChanged();
     changed();
     draw();
@@ -517,16 +521,19 @@ export function initEntryForm(given) {
     drawStatus();
   });
   // 「既刊」 clears the event: it is chosen only when the event the book was
-  // first sold at is known (D8).
+  // first sold at is known (D8; Gate 2 answer 1), and stays on when it is.
   $("#entry-back-issue").addEventListener("change", (event) => {
     state.backIssue = event.target.checked;
     if (state.backIssue) {
       state.event = null;
       state.round = "";
-      drawEvent();
-      drawDate();
+    } else {
+      eventChanged(); // the date follows the event again
     }
     changed();
+    drawEvent();
+    drawDate();
+    drawStatus();
   });
   for (const id of ["#entry-day", "#entry-date"]) {
     $(id).addEventListener("change", (event) => {
