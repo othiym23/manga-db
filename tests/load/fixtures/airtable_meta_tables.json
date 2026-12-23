@@ -1,5 +1,4 @@
 {
-  "provisional": "built from airtable_schema.json; replace with a live capture (plan Task 2 Step 7)",
   "tables": [
     {
       "id": "tblcutLTtqrybBlGz",
@@ -7,89 +6,240 @@
       "primaryFieldId": "fld6UpzZaXjsKWoFa",
       "fields": [
         {
+          "type": "singleLineText",
           "id": "fld6UpzZaXjsKWoFa",
-          "name": "会社名",
-          "type": "singleLineText"
+          "name": "会社名"
         },
         {
+          "type": "singleLineText",
           "id": "fldsbttLAuXyxzCtJ",
-          "name": "English name",
-          "type": "singleLineText"
+          "name": "English name"
         },
         {
+          "type": "multipleRecordLinks",
+          "options": {
+            "linkedTableId": "tblcutLTtqrybBlGz",
+            "isReversed": false,
+            "prefersSingleRecordLink": false
+          },
           "id": "fld15EdHadN1qvKOK",
-          "name": "parent company",
-          "type": "multipleRecordLinks"
+          "name": "parent company"
         },
         {
+          "type": "singleSelect",
+          "options": {
+            "choices": [
+              {
+                "id": "selNitBG9BESVvkpy",
+                "name": "日本",
+                "color": "orangeDark1"
+              },
+              {
+                "id": "selfSogCbcTzcj8M4",
+                "name": "USA",
+                "color": "blueBright"
+              },
+              {
+                "id": "selI37e2sQdgv6esu",
+                "name": "France",
+                "color": "blueDark1"
+              },
+              {
+                "id": "sel6VWJ8foiiyvUBn",
+                "name": "Canada",
+                "color": "redBright"
+              },
+              {
+                "id": "selsv2xjc7SaM1cgM",
+                "name": "UK",
+                "color": "cyanBright"
+              }
+            ]
+          },
           "id": "fldK6lOFUUkjSCraB",
-          "name": "Country",
-          "type": "singleSelect"
+          "name": "Country"
         },
         {
+          "type": "url",
           "id": "fldfI3crV1Y0NXbBe",
-          "name": "web home",
-          "type": "url"
+          "name": "web home"
         },
         {
+          "type": "multipleRecordLinks",
+          "options": {
+            "linkedTableId": "tbloZMxwcAxVuvBvN",
+            "isReversed": false,
+            "prefersSingleRecordLink": false,
+            "inverseLinkFieldId": "fldlmunSJYyStdceo"
+          },
           "id": "fldH4xcyX0jLjAaXj",
-          "name": "imprints",
-          "type": "multipleRecordLinks"
+          "name": "imprints"
         },
         {
+          "type": "multipleRecordLinks",
+          "options": {
+            "linkedTableId": "tblXcd6NK8KeiblbU",
+            "isReversed": false,
+            "prefersSingleRecordLink": false,
+            "inverseLinkFieldId": "fldvcndiphGFniCJF"
+          },
           "id": "fldj48UQ3nuTBAaO1",
-          "name": "JP series",
-          "type": "multipleRecordLinks"
+          "name": "JP series"
         },
         {
+          "type": "multipleRecordLinks",
+          "options": {
+            "linkedTableId": "tblXcd6NK8KeiblbU",
+            "isReversed": false,
+            "prefersSingleRecordLink": false,
+            "inverseLinkFieldId": "fldbMdPRQAUdj1p7S"
+          },
           "id": "fldIiRsqQVykU3sRU",
-          "name": "US series",
-          "type": "multipleRecordLinks"
+          "name": "US series"
         },
         {
+          "type": "multipleRecordLinks",
+          "options": {
+            "linkedTableId": "tblLmf6jJQaXMOw8i",
+            "isReversed": false,
+            "prefersSingleRecordLink": false,
+            "inverseLinkFieldId": "fldXtnsYiWdOgeSsV"
+          },
           "id": "fldUbxSVUVoihpAje",
-          "name": "periodicals",
-          "type": "multipleRecordLinks"
+          "name": "periodicals"
         },
         {
+          "type": "formula",
+          "options": {
+            "isValid": true,
+            "formula": "SUM({fldSs9fsLqNyrwV2t}, {fld86DffHK2Jc7I6w})",
+            "referencedFieldIds": [
+              "fldSs9fsLqNyrwV2t",
+              "fld86DffHK2Jc7I6w"
+            ],
+            "result": {
+              "type": "number",
+              "options": {
+                "precision": 0
+              }
+            }
+          },
           "id": "fldEOfMc6PNKE3WvK",
-          "name": "total series",
-          "type": "formula"
+          "name": "total series"
         },
         {
+          "type": "count",
+          "options": {
+            "isValid": true,
+            "recordLinkFieldId": "fldj48UQ3nuTBAaO1"
+          },
           "id": "fldSs9fsLqNyrwV2t",
-          "name": "# JP series",
-          "type": "count"
+          "name": "# JP series"
         },
         {
+          "type": "count",
+          "options": {
+            "isValid": true,
+            "recordLinkFieldId": "fldIiRsqQVykU3sRU"
+          },
           "id": "fld86DffHK2Jc7I6w",
-          "name": "# US series",
-          "type": "count"
+          "name": "# US series"
         },
         {
+          "type": "formula",
+          "options": {
+            "isValid": true,
+            "formula": "{fldojlT1mlCcI2LXU} + {fld8aoji9Jr3gH6dq}",
+            "referencedFieldIds": [
+              "fldojlT1mlCcI2LXU",
+              "fld8aoji9Jr3gH6dq"
+            ],
+            "result": {
+              "type": "number",
+              "options": {
+                "precision": 0
+              }
+            }
+          },
           "id": "fldxlftjnlmPYypfC",
-          "name": "合計",
-          "type": "formula"
+          "name": "合計"
         },
         {
+          "type": "rollup",
+          "options": {
+            "isValid": true,
+            "recordLinkFieldId": "fldH4xcyX0jLjAaXj",
+            "fieldIdInLinkedTable": "fldNJqEJTuHYztWIb",
+            "referencedFieldIds": [],
+            "result": {
+              "type": "number",
+              "options": {
+                "precision": 0
+              }
+            }
+          },
           "id": "fldojlT1mlCcI2LXU",
-          "name": "巻数",
-          "type": "rollup"
+          "name": "巻数"
         },
         {
+          "type": "rollup",
+          "options": {
+            "isValid": true,
+            "recordLinkFieldId": "fldUbxSVUVoihpAje",
+            "fieldIdInLinkedTable": "fldQmLcv4Km3bewy2",
+            "referencedFieldIds": [],
+            "result": {
+              "type": "number",
+              "options": {
+                "precision": 0
+              }
+            }
+          },
           "id": "fld8aoji9Jr3gH6dq",
-          "name": "号数",
-          "type": "rollup"
+          "name": "号数"
         },
         {
+          "type": "multilineText",
           "id": "fldB3rtp1xCoXbQQv",
-          "name": "Notes",
-          "type": "multilineText"
+          "name": "Notes"
         },
         {
+          "type": "createdTime",
+          "options": {
+            "result": {
+              "type": "dateTime",
+              "options": {
+                "dateFormat": {
+                  "name": "local",
+                  "format": "l"
+                },
+                "timeFormat": {
+                  "name": "12hour",
+                  "format": "h:mma"
+                },
+                "timeZone": "client"
+              }
+            }
+          },
           "id": "fldZiK7HAU7ZEsC2c",
-          "name": "created",
-          "type": "createdTime"
+          "name": "created"
+        }
+      ],
+      "views": [
+        {
+          "id": "viwo6Fr6IHbYstD5p",
+          "name": "default",
+          "type": "grid"
+        },
+        {
+          "id": "viw6B7uPCtY2LgMmq",
+          "name": "cleanup",
+          "type": "grid"
+        },
+        {
+          "id": "viwBqcS3OLIXvQQZl",
+          "name": "by english name",
+          "type": "grid"
         }
       ]
     },
@@ -99,74 +249,140 @@
       "primaryFieldId": "fldud1BIq3xF6dSxm",
       "fields": [
         {
+          "type": "singleLineText",
           "id": "fldud1BIq3xF6dSxm",
-          "name": "spine text",
-          "type": "singleLineText"
+          "name": "spine text"
         },
         {
+          "type": "singleLineText",
           "id": "fldqEGVIRoL7BACqA",
-          "name": "imprint name",
-          "type": "singleLineText"
+          "name": "imprint name"
         },
         {
+          "type": "singleLineText",
           "id": "fld9tG6siNyYUvClk",
-          "name": "associated magazine",
-          "type": "singleLineText"
+          "name": "associated magazine"
         },
         {
+          "type": "multipleRecordLinks",
+          "options": {
+            "linkedTableId": "tblcutLTtqrybBlGz",
+            "isReversed": false,
+            "prefersSingleRecordLink": true,
+            "inverseLinkFieldId": "fldH4xcyX0jLjAaXj"
+          },
           "id": "fldlmunSJYyStdceo",
-          "name": "出版社",
-          "type": "multipleRecordLinks"
+          "name": "出版社"
         },
         {
+          "type": "multipleAttachments",
+          "options": {
+            "isReversed": false
+          },
           "id": "fldfJB5Y0etf2xqas",
-          "name": "レーベルロゴ",
-          "type": "multipleAttachments"
+          "name": "レーベルロゴ"
         },
         {
+          "type": "url",
           "id": "fldsef4Ztj5GqSufF",
-          "name": "web home",
-          "type": "url"
+          "name": "web home"
         },
         {
+          "type": "multipleRecordLinks",
+          "options": {
+            "linkedTableId": "tblQ9IrSgJvGaxBdW",
+            "isReversed": false,
+            "prefersSingleRecordLink": false,
+            "inverseLinkFieldId": "fldkMRg5PoIekEeOA"
+          },
           "id": "fldSEu4ICoaGWoPXO",
-          "name": "manga",
-          "type": "multipleRecordLinks"
+          "name": "manga"
         },
         {
+          "type": "multipleRecordLinks",
+          "options": {
+            "linkedTableId": "tblRFkA38JTMTPbrs",
+            "isReversed": false,
+            "prefersSingleRecordLink": false,
+            "inverseLinkFieldId": "fld3CVzy3LjZ3TPza"
+          },
           "id": "fldv2xIwtO2vPRe8J",
-          "name": "LN volumes",
-          "type": "multipleRecordLinks"
+          "name": "LN volumes"
         },
         {
+          "type": "multipleRecordLinks",
+          "options": {
+            "linkedTableId": "tbl7eBgGJU99Zbsge",
+            "isReversed": false,
+            "prefersSingleRecordLink": false,
+            "inverseLinkFieldId": "fldNgHJ9llNMnP1zN"
+          },
           "id": "fldo4y5L8zELhtEPB",
-          "name": "電子の巻",
-          "type": "multipleRecordLinks"
+          "name": "電子の巻"
         },
         {
+          "type": "formula",
+          "options": {
+            "isValid": true,
+            "formula": "{fldyG5unJtQf00Bs7} + {fldDMGLGCNRfvMzI9} + {fldPyEApXVB7Tnjka}",
+            "referencedFieldIds": [
+              "fldyG5unJtQf00Bs7",
+              "fldDMGLGCNRfvMzI9",
+              "fldPyEApXVB7Tnjka"
+            ],
+            "result": {
+              "type": "number",
+              "options": {
+                "precision": 0
+              }
+            }
+          },
           "id": "fldNJqEJTuHYztWIb",
-          "name": "合計",
-          "type": "formula"
+          "name": "合計"
         },
         {
+          "type": "count",
+          "options": {
+            "isValid": true,
+            "recordLinkFieldId": "fldSEu4ICoaGWoPXO"
+          },
           "id": "fldyG5unJtQf00Bs7",
-          "name": "紙単行本数",
-          "type": "count"
+          "name": "紙単行本数"
         },
         {
+          "type": "count",
+          "options": {
+            "isValid": true,
+            "recordLinkFieldId": "fldo4y5L8zELhtEPB"
+          },
           "id": "fldDMGLGCNRfvMzI9",
-          "name": "電子単行本数",
-          "type": "count"
+          "name": "電子単行本数"
         },
         {
+          "type": "count",
+          "options": {
+            "isValid": true,
+            "recordLinkFieldId": "fldv2xIwtO2vPRe8J"
+          },
           "id": "fldPyEApXVB7Tnjka",
-          "name": "書籍数",
-          "type": "count"
+          "name": "書籍数"
         },
         {
+          "type": "multilineText",
           "id": "fldFQVBAbkt9s46IF",
-          "name": "Notes",
-          "type": "multilineText"
+          "name": "Notes"
+        }
+      ],
+      "views": [
+        {
+          "id": "viwauI3ptENsPzx2l",
+          "name": "Grid view",
+          "type": "grid"
+        },
+        {
+          "id": "viwh0N0lRc0s8zsqQ",
+          "name": "Publishers",
+          "type": "levels"
         }
       ]
     },
@@ -176,109 +392,460 @@
       "primaryFieldId": "fld6WHzH3JSKegm7g",
       "fields": [
         {
+          "type": "singleLineText",
           "id": "fld6WHzH3JSKegm7g",
-          "name": "単行本のタイトル",
-          "type": "singleLineText"
+          "name": "単行本のタイトル"
         },
         {
+          "type": "multipleRecordLinks",
+          "options": {
+            "linkedTableId": "tblXcd6NK8KeiblbU",
+            "isReversed": false,
+            "prefersSingleRecordLink": true,
+            "inverseLinkFieldId": "fldMOXrdWLbXKbGdM"
+          },
           "id": "fldfLfoyZm7gKBJ7k",
-          "name": "作品",
-          "type": "multipleRecordLinks"
+          "name": "作品"
         },
         {
+          "type": "number",
+          "options": {
+            "precision": 1
+          },
           "id": "fld4j5As2WNEorCih",
           "name": "巻次",
-          "type": "number"
+          "description": "ordinal identifier for this volume"
         },
         {
+          "type": "multipleRecordLinks",
+          "options": {
+            "linkedTableId": "tbloW8fK9NsigigJ2",
+            "isReversed": false,
+            "prefersSingleRecordLink": false,
+            "inverseLinkFieldId": "fldxfpynMC7iFv4Df"
+          },
           "id": "fldHvC9SsMi2LTi77",
-          "name": "著者",
-          "type": "multipleRecordLinks"
+          "name": "著者"
         },
         {
+          "type": "multipleLookupValues",
+          "options": {
+            "isValid": true,
+            "recordLinkFieldId": "fldHvC9SsMi2LTi77",
+            "fieldIdInLinkedTable": "fldvq98TbVudOW8SX",
+            "result": {
+              "type": "singleLineText"
+            }
+          },
           "id": "fldAHPenRZTcV5Xon",
-          "name": "著者ヨミ",
-          "type": "multipleLookupValues"
+          "name": "著者ヨミ"
         },
         {
+          "type": "multipleRecordLinks",
+          "options": {
+            "linkedTableId": "tbloZMxwcAxVuvBvN",
+            "isReversed": false,
+            "prefersSingleRecordLink": true,
+            "inverseLinkFieldId": "fldSEu4ICoaGWoPXO"
+          },
           "id": "fldkMRg5PoIekEeOA",
-          "name": "レーベル",
-          "type": "multipleRecordLinks"
+          "name": "レーベル"
         },
         {
+          "type": "singleSelect",
+          "options": {
+            "choices": [
+              {
+                "id": "selr8HVK5PDfIMxOK",
+                "name": "digital-only",
+                "color": "cyanBright"
+              },
+              {
+                "id": "sel8WsYpTRmrN3V5N",
+                "name": "out of print",
+                "color": "grayBright"
+              },
+              {
+                "id": "selMxYKwwVsJ7e0jc",
+                "name": "pending",
+                "color": "yellowBright"
+              },
+              {
+                "id": "selk7M3ruDvFVYNhe",
+                "name": "research",
+                "color": "redBright"
+              },
+              {
+                "id": "selwAV5pcaKaESLoq",
+                "name": "queued",
+                "color": "blueBright"
+              },
+              {
+                "id": "selGxL8g2SZbtHdwS",
+                "name": "want",
+                "color": "greenLight2"
+              },
+              {
+                "id": "selFyHA2vkm9pxtUV",
+                "name": "in cart",
+                "color": "pinkLight1"
+              },
+              {
+                "id": "selsBTZ7M3YeBg3mf",
+                "name": "proxy request",
+                "color": "orangeLight2"
+              },
+              {
+                "id": "sel3iiFJwZIR1bQiZ",
+                "name": "ordered",
+                "color": "purpleLight2"
+              },
+              {
+                "id": "selEgIav159uIQNxd",
+                "name": "purchased",
+                "color": "yellowLight2"
+              },
+              {
+                "id": "selg2WnYJk9F3Bm3J",
+                "name": "shelved",
+                "color": "redLight2"
+              },
+              {
+                "id": "selRStykU2ZFikd55",
+                "name": "boxed",
+                "color": "pinkBright"
+              },
+              {
+                "id": "sellx41uhYFojKbwF",
+                "name": "duplicate",
+                "color": "grayLight2"
+              },
+              {
+                "id": "selPraFXTlj7LoJML",
+                "name": "damaged",
+                "color": "yellowDark1"
+              }
+            ]
+          },
           "id": "fldLe3xo9awm9j33y",
-          "name": "status",
-          "type": "singleSelect"
+          "name": "status"
         },
         {
+          "type": "singleSelect",
+          "options": {
+            "choices": [
+              {
+                "id": "sel5ipeZ6QQB4Wb6K",
+                "name": "unread",
+                "color": "grayDark1"
+              },
+              {
+                "id": "selzqbcxeut7IPcq2",
+                "name": "EN scanlation",
+                "color": "redBright"
+              },
+              {
+                "id": "selARJF54wRNib5h9",
+                "name": "EN licensed",
+                "color": "yellowLight1"
+              },
+              {
+                "id": "selkgfvVZwJxYFdJG",
+                "name": "日本語",
+                "color": "greenBright"
+              }
+            ]
+          },
           "id": "fldqbu2yIkQDJj8gJ",
-          "name": "read?",
-          "type": "singleSelect"
+          "name": "read?"
         },
         {
+          "type": "multipleRecordLinks",
+          "options": {
+            "linkedTableId": "tblUYSZt2peIFw2Xa",
+            "isReversed": false,
+            "prefersSingleRecordLink": true,
+            "inverseLinkFieldId": "fldhRn309xn4uHqLU"
+          },
           "id": "flduVA26DL8UnVViQ",
-          "name": "購入",
-          "type": "multipleRecordLinks"
+          "name": "購入"
         },
         {
+          "type": "multipleLookupValues",
+          "options": {
+            "isValid": true,
+            "recordLinkFieldId": "fldfLfoyZm7gKBJ7k",
+            "fieldIdInLinkedTable": "fldSyxdGUH7xUa9SE",
+            "result": {
+              "type": "singleLineText"
+            }
+          },
           "id": "fldOYprw6HqLO73vj",
-          "name": "common name for series",
-          "type": "multipleLookupValues"
+          "name": "common name for series"
         },
         {
+          "type": "multipleLookupValues",
+          "options": {
+            "isValid": true,
+            "recordLinkFieldId": "fldkMRg5PoIekEeOA",
+            "fieldIdInLinkedTable": "fldlmunSJYyStdceo",
+            "result": {
+              "type": "multipleRecordLinks",
+              "options": {
+                "isReversed": false,
+                "prefersSingleRecordLink": false
+              }
+            }
+          },
           "id": "fldoDe0QgnPySXxlU",
-          "name": "出版社",
-          "type": "multipleLookupValues"
+          "name": "出版社"
         },
         {
+          "type": "multipleAttachments",
+          "options": {
+            "isReversed": false
+          },
           "id": "fldQKwbCps5o7nC1M",
           "name": "書影",
-          "type": "multipleAttachments"
+          "description": "cover image"
         },
         {
+          "type": "multipleLookupValues",
+          "options": {
+            "isValid": true,
+            "recordLinkFieldId": "fldkMRg5PoIekEeOA",
+            "fieldIdInLinkedTable": "fldfJB5Y0etf2xqas",
+            "result": {
+              "type": "multipleAttachments",
+              "options": {
+                "isReversed": false
+              }
+            }
+          },
           "id": "fldJcMLtsZDbxVmmQ",
-          "name": "レーベルロゴ",
-          "type": "multipleLookupValues"
+          "name": "レーベルロゴ"
         },
         {
+          "type": "singleLineText",
           "id": "fld7OkxXJ5rRzSBrr",
           "name": "発行元表記",
-          "type": "singleLineText"
+          "description": "The bottom-of-spine text describing the publisher of record for the volume."
         },
         {
+          "type": "url",
           "id": "fldp20UFliSLOH34m",
-          "name": "Amazon page",
-          "type": "url"
+          "name": "Amazon page"
         },
         {
+          "type": "url",
           "id": "fldLoYrcJcAwLXjEa",
-          "name": "publisher page",
-          "type": "url"
+          "name": "publisher page"
         },
         {
+          "type": "date",
+          "options": {
+            "dateFormat": {
+              "name": "iso",
+              "format": "YYYY-MM-DD"
+            }
+          },
           "id": "fldliFqoaWinhdtln",
-          "name": "release date",
-          "type": "date"
+          "name": "release date"
         },
         {
+          "type": "createdTime",
+          "options": {
+            "result": {
+              "type": "dateTime",
+              "options": {
+                "dateFormat": {
+                  "name": "iso",
+                  "format": "YYYY-MM-DD"
+                },
+                "timeFormat": {
+                  "name": "24hour",
+                  "format": "HH:mm"
+                },
+                "timeZone": "client"
+              }
+            }
+          },
           "id": "fldMyhdHllBRiYr04",
-          "name": "created",
-          "type": "createdTime"
+          "name": "created"
         },
         {
+          "type": "lastModifiedTime",
+          "options": {
+            "isValid": true,
+            "referencedFieldIds": [],
+            "result": {
+              "type": "dateTime",
+              "options": {
+                "dateFormat": {
+                  "name": "iso",
+                  "format": "YYYY-MM-DD"
+                },
+                "timeFormat": {
+                  "name": "24hour",
+                  "format": "HH:mm"
+                },
+                "timeZone": "client"
+              }
+            }
+          },
           "id": "fldcJxYZNApgUOT2z",
-          "name": "last modified",
-          "type": "lastModifiedTime"
+          "name": "last modified"
         },
         {
+          "type": "multipleLookupValues",
+          "options": {
+            "isValid": true,
+            "recordLinkFieldId": "flduVA26DL8UnVViQ",
+            "fieldIdInLinkedTable": "fldhYNYXnOremEyoo",
+            "result": {
+              "type": "date",
+              "options": {
+                "dateFormat": {
+                  "name": "iso",
+                  "format": "YYYY-MM-DD"
+                }
+              }
+            }
+          },
           "id": "fldmvyyRpUHF9OsLE",
-          "name": "購入日 (from purchase)",
-          "type": "multipleLookupValues"
+          "name": "購入日 (from purchase)"
         },
         {
+          "type": "multilineText",
           "id": "fld7ZDwk7fZ84HRWK",
-          "name": "notes",
-          "type": "multilineText"
+          "name": "notes"
+        }
+      ],
+      "views": [
+        {
+          "id": "viwqkmzDs8IHg42K1",
+          "name": "default",
+          "type": "grid"
+        },
+        {
+          "id": "viwyx4QPh3RfnUFow",
+          "name": "slippery",
+          "type": "grid"
+        },
+        {
+          "id": "viw8sBNAHpGM3TGpe",
+          "name": "sorted spreadsheet",
+          "type": "grid"
+        },
+        {
+          "id": "viw0q6Y1cQ6u5JR46",
+          "name": "actually owned",
+          "type": "grid"
+        },
+        {
+          "id": "viwOmCZUdwA890C5o",
+          "name": "filling in orders",
+          "type": "grid"
+        },
+        {
+          "id": "viwxV2zpRCi4ovePG",
+          "name": "covers",
+          "type": "gallery"
+        },
+        {
+          "id": "viwnwRyF0AKzTDZaO",
+          "name": "shopping spreadsheet",
+          "type": "grid"
+        },
+        {
+          "id": "viwEolcpKcswLlC53",
+          "name": "shopping by cover",
+          "type": "gallery"
+        },
+        {
+          "id": "viwEXf3XizWWQEhuJ",
+          "name": "current haul",
+          "type": "gallery"
+        },
+        {
+          "id": "viw9lpKpEOX87zmKu",
+          "name": "Kinokuniya shopping",
+          "type": "gallery"
+        },
+        {
+          "id": "viwF2W24GZu3UGTCs",
+          "name": "The Jiro Taniguchi Collection",
+          "type": "gallery"
+        },
+        {
+          "id": "viwR4sxMVNmBOz84j",
+          "name": "shopping list",
+          "type": "levels"
+        },
+        {
+          "id": "viwxNwgHJ0qQgshWV",
+          "name": "incomplete",
+          "type": "grid"
+        },
+        {
+          "id": "viwfmZxA0o8RT8ILR",
+          "name": "inbound",
+          "type": "levels"
+        },
+        {
+          "id": "viwQ6C03YUQDtUDY0",
+          "name": "unshelved",
+          "type": "levels"
+        },
+        {
+          "id": "viwva2B7pB6vEPWUn",
+          "name": "listed by publisher",
+          "type": "levels"
+        },
+        {
+          "id": "viwvbWAueY20c7IPq",
+          "name": "spreadsheet by publisher",
+          "type": "grid"
+        },
+        {
+          "id": "viwDP7Izznsn4XNgF",
+          "name": "release order",
+          "type": "gallery"
+        },
+        {
+          "id": "viwsRdQZbnpewDi3d",
+          "name": "deep storage",
+          "type": "grid"
+        },
+        {
+          "id": "viwyaYivYx0BP193N",
+          "name": "edit history",
+          "type": "grid"
+        },
+        {
+          "id": "viwSG7I10QTMzoZnM",
+          "name": "森島先生",
+          "type": "grid"
+        },
+        {
+          "id": "viwQFlFULIr0nkyKi",
+          "name": "have u read it",
+          "type": "gallery"
+        },
+        {
+          "id": "viwJTFScM5mWsqxDb",
+          "name": "purchase date",
+          "type": "levels"
+        },
+        {
+          "id": "viwjgK3jtew4thBfP",
+          "name": "2020s",
+          "type": "gallery"
+        },
+        {
+          "id": "viwRvur56v6evsGaU",
+          "name": "duplicates",
+          "type": "grid"
         }
       ]
     },
@@ -288,104 +855,254 @@
       "primaryFieldId": "fldtBCsiBOQKVBulh",
       "fields": [
         {
+          "type": "singleLineText",
           "id": "fldtBCsiBOQKVBulh",
-          "name": "単行本のタイトル",
-          "type": "singleLineText"
+          "name": "単行本のタイトル"
         },
         {
+          "type": "multipleRecordLinks",
+          "options": {
+            "linkedTableId": "tblXcd6NK8KeiblbU",
+            "isReversed": false,
+            "prefersSingleRecordLink": true,
+            "inverseLinkFieldId": "fld2PuePwnVGPauns"
+          },
           "id": "fldUvOmIkVWUr4WKB",
-          "name": "作品",
-          "type": "multipleRecordLinks"
+          "name": "作品"
         },
         {
+          "type": "number",
+          "options": {
+            "precision": 0
+          },
           "id": "fldpvUVOnbDy0PArY",
-          "name": "巻数",
-          "type": "number"
+          "name": "巻数"
         },
         {
+          "type": "multipleRecordLinks",
+          "options": {
+            "linkedTableId": "tbloW8fK9NsigigJ2",
+            "isReversed": false,
+            "prefersSingleRecordLink": false,
+            "inverseLinkFieldId": "fld8k0MPUiKidvwuE"
+          },
           "id": "flde0bYtA67XmLoSR",
-          "name": "漫画家",
-          "type": "multipleRecordLinks"
+          "name": "漫画家"
         },
         {
+          "type": "multipleRecordLinks",
+          "options": {
+            "linkedTableId": "tbloZMxwcAxVuvBvN",
+            "isReversed": false,
+            "prefersSingleRecordLink": true,
+            "inverseLinkFieldId": "fldo4y5L8zELhtEPB"
+          },
           "id": "fldNgHJ9llNMnP1zN",
-          "name": "インプリント",
-          "type": "multipleRecordLinks"
+          "name": "インプリント"
         },
         {
+          "type": "number",
+          "options": {
+            "precision": 1
+          },
           "id": "fldHgXjuSSji1ZiN4",
-          "name": "last chapter",
-          "type": "number"
+          "name": "last chapter"
         },
         {
+          "type": "singleSelect",
+          "options": {
+            "choices": [
+              {
+                "id": "selDMue2nRWrLj1ZM",
+                "name": "want",
+                "color": "greenLight1"
+              },
+              {
+                "id": "sel4fYnRNqfxBGFI6",
+                "name": "nas",
+                "color": "purpleBright"
+              },
+              {
+                "id": "selpAhRu5Y9aXMfWm",
+                "name": "iPad",
+                "color": "redLight1"
+              },
+              {
+                "id": "seluPb0KubIpz1zXN",
+                "name": "online-only",
+                "color": "cyanBright"
+              }
+            ]
+          },
           "id": "fldyXGthznEP9dZ3M",
-          "name": "status",
-          "type": "singleSelect"
+          "name": "status"
         },
         {
+          "type": "multipleRecordLinks",
+          "options": {
+            "linkedTableId": "tblUYSZt2peIFw2Xa",
+            "isReversed": false,
+            "prefersSingleRecordLink": true,
+            "inverseLinkFieldId": "fldxFQjtpVzBvXxOP"
+          },
           "id": "fldHOfEB7Pg2xC9YU",
-          "name": "purchase",
-          "type": "multipleRecordLinks"
+          "name": "purchase"
         },
         {
+          "type": "multipleLookupValues",
+          "options": {
+            "isValid": true,
+            "recordLinkFieldId": "flde0bYtA67XmLoSR",
+            "fieldIdInLinkedTable": "fldvq98TbVudOW8SX",
+            "result": {
+              "type": "singleLineText"
+            }
+          },
           "id": "fldVOtzLtHhDVs4Dh",
-          "name": "漫画家の音読み",
-          "type": "multipleLookupValues"
+          "name": "漫画家の音読み"
         },
         {
+          "type": "multipleLookupValues",
+          "options": {
+            "isValid": true,
+            "recordLinkFieldId": "fldNgHJ9llNMnP1zN",
+            "fieldIdInLinkedTable": "fldlmunSJYyStdceo",
+            "result": {
+              "type": "multipleRecordLinks",
+              "options": {
+                "isReversed": false,
+                "prefersSingleRecordLink": false
+              }
+            }
+          },
           "id": "fldn07djZPFEaSx71",
-          "name": "imprint publisher",
-          "type": "multipleLookupValues"
+          "name": "imprint publisher"
         },
         {
+          "type": "multipleAttachments",
+          "options": {
+            "isReversed": false
+          },
           "id": "fldo73VaQs3Mytp3u",
-          "name": "cover",
-          "type": "multipleAttachments"
+          "name": "cover"
         },
         {
+          "type": "date",
+          "options": {
+            "dateFormat": {
+              "name": "iso",
+              "format": "YYYY-MM-DD"
+            }
+          },
           "id": "fld5u1MmEhUqStINV",
-          "name": "release date",
-          "type": "date"
+          "name": "release date"
         },
         {
+          "type": "url",
           "id": "fldAtDqgtQ8KxbAFi",
-          "name": "Amazon page",
-          "type": "url"
+          "name": "Amazon page"
         },
         {
+          "type": "url",
           "id": "fldlCuGgr7atiioAA",
-          "name": "publisher page",
-          "type": "url"
+          "name": "publisher page"
         },
         {
+          "type": "multilineText",
           "id": "fldG9TBjdqDFrb4Fd",
-          "name": "notes",
-          "type": "multilineText"
+          "name": "notes"
         },
         {
+          "type": "createdTime",
+          "options": {
+            "result": {
+              "type": "dateTime",
+              "options": {
+                "dateFormat": {
+                  "name": "local",
+                  "format": "l"
+                },
+                "timeFormat": {
+                  "name": "12hour",
+                  "format": "h:mma"
+                },
+                "timeZone": "client"
+              }
+            }
+          },
           "id": "fldN1tzNnzX0OtNVm",
-          "name": "created",
-          "type": "createdTime"
+          "name": "created"
         },
         {
+          "type": "lastModifiedTime",
+          "options": {
+            "isValid": true,
+            "referencedFieldIds": [],
+            "result": {
+              "type": "dateTime",
+              "options": {
+                "dateFormat": {
+                  "name": "local",
+                  "format": "l"
+                },
+                "timeFormat": {
+                  "name": "12hour",
+                  "format": "h:mma"
+                },
+                "timeZone": "client"
+              }
+            }
+          },
           "id": "fldUaAGFxuQf52QfL",
-          "name": "last modified",
-          "type": "lastModifiedTime"
+          "name": "last modified"
         },
         {
+          "type": "multipleLookupValues",
+          "options": {
+            "isValid": true,
+            "recordLinkFieldId": "flde0bYtA67XmLoSR",
+            "fieldIdInLinkedTable": "fldAGfE7JBsompZHY",
+            "result": {
+              "type": "singleLineText"
+            }
+          },
           "id": "fldivgz9YmD11r2fa",
-          "name": "mangaka",
-          "type": "multipleLookupValues"
+          "name": "mangaka"
         },
         {
+          "type": "multipleLookupValues",
+          "options": {
+            "isValid": true,
+            "recordLinkFieldId": "fldUvOmIkVWUr4WKB",
+            "fieldIdInLinkedTable": "fldhTM9HmePCs6WRa",
+            "result": {
+              "type": "singleLineText"
+            }
+          },
           "id": "fldhEe1SpkK17MaKX",
-          "name": "series name",
-          "type": "multipleLookupValues"
+          "name": "series name"
         },
         {
+          "type": "singleLineText",
           "id": "fldXl0wze50TXJtPL",
-          "name": "publishers",
-          "type": "singleLineText"
+          "name": "publishers"
+        }
+      ],
+      "views": [
+        {
+          "id": "viw309UsPsPKSHf0n",
+          "name": "default",
+          "type": "grid"
+        },
+        {
+          "id": "viwbuDUSg8owr4Efe",
+          "name": "covers",
+          "type": "gallery"
+        },
+        {
+          "id": "viwRAN58jYmn5z9Ds",
+          "name": "release order",
+          "type": "gallery"
         }
       ]
     },
@@ -395,54 +1112,113 @@
       "primaryFieldId": "fldUIVq8DPWUCdJIL",
       "fields": [
         {
+          "type": "singleLineText",
           "id": "fldUIVq8DPWUCdJIL",
-          "name": "同人誌名",
-          "type": "singleLineText"
+          "name": "同人誌名"
         },
         {
+          "type": "multipleRecordLinks",
+          "options": {
+            "linkedTableId": "tblNZ6o2JYzDKhSiN",
+            "isReversed": false,
+            "prefersSingleRecordLink": false,
+            "inverseLinkFieldId": "fldwfnxVmCOGLtzFM"
+          },
           "id": "fldUoFpsw0l4wQ6Ld",
-          "name": "サークル",
-          "type": "multipleRecordLinks"
+          "name": "サークル"
         },
         {
+          "type": "multipleRecordLinks",
+          "options": {
+            "linkedTableId": "tbloW8fK9NsigigJ2",
+            "isReversed": false,
+            "prefersSingleRecordLink": false,
+            "inverseLinkFieldId": "fldSaWp9blEaJ1Nvq"
+          },
           "id": "fld4dsgNqOkDNBrI9",
-          "name": "作家",
-          "type": "multipleRecordLinks"
+          "name": "作家"
         },
         {
+          "type": "multipleRecordLinks",
+          "options": {
+            "linkedTableId": "tblXcd6NK8KeiblbU",
+            "isReversed": false,
+            "prefersSingleRecordLink": false,
+            "inverseLinkFieldId": "fld2dzeuxXqrO8TF9"
+          },
           "id": "fldorzeaSYEL2aXLa",
-          "name": "Series",
-          "type": "multipleRecordLinks"
+          "name": "Series"
         },
         {
+          "type": "singleLineText",
           "id": "fldA30P20pQ4uLUFs",
           "name": "Event",
-          "type": "singleLineText"
+          "description": "e.g. コミティア140, COMIKET103"
         },
         {
+          "type": "date",
+          "options": {
+            "dateFormat": {
+              "name": "iso",
+              "format": "YYYY-MM-DD"
+            }
+          },
           "id": "fldwiPF5Plkwu4nBa",
-          "name": "Publication date",
-          "type": "date"
+          "name": "Publication date"
         },
         {
+          "type": "singleSelect",
+          "options": {
+            "choices": [
+              {
+                "id": "sel9nkFdfcU9GRRx5",
+                "name": "All ages",
+                "color": "greenLight2"
+              },
+              {
+                "id": "seljapl2CpHIt8NYJ",
+                "name": "R-18",
+                "color": "redBright"
+              },
+              {
+                "id": "selCwuf120ufkJcFH",
+                "name": "R-15",
+                "color": "redLight1"
+              }
+            ]
+          },
           "id": "fldyG9N9N3HtyvX75",
-          "name": "Content rating",
-          "type": "singleSelect"
+          "name": "Content rating"
         },
         {
+          "type": "multipleAttachments",
+          "options": {
+            "isReversed": false
+          },
           "id": "fld4NCdOIodxfGLxi",
-          "name": "Cover",
-          "type": "multipleAttachments"
+          "name": "Cover"
         },
         {
+          "type": "url",
           "id": "fldRpgDEso4vSK35K",
-          "name": "Purchase link",
-          "type": "url"
+          "name": "Purchase link"
         },
         {
+          "type": "multilineText",
           "id": "fldZ5xxsLS5PidOCm",
-          "name": "Notes",
-          "type": "multilineText"
+          "name": "Notes"
+        }
+      ],
+      "views": [
+        {
+          "id": "viwacPPrygWmG5c08",
+          "name": "Grid view",
+          "type": "grid"
+        },
+        {
+          "id": "viwetqfnv3in6REMh",
+          "name": "Doujinshi covers",
+          "type": "gallery"
         }
       ]
     },
@@ -452,69 +1228,216 @@
       "primaryFieldId": "fld58EXH82W1WmOd4",
       "fields": [
         {
+          "type": "singleLineText",
           "id": "fld58EXH82W1WmOd4",
-          "name": "単行本のタイトル",
-          "type": "singleLineText"
+          "name": "単行本のタイトル"
         },
         {
+          "type": "multipleRecordLinks",
+          "options": {
+            "linkedTableId": "tblXcd6NK8KeiblbU",
+            "isReversed": false,
+            "prefersSingleRecordLink": true,
+            "inverseLinkFieldId": "fldIMfkP3EZ3O97wg"
+          },
           "id": "fldgfL8imuQxzOsnz",
-          "name": "作品",
-          "type": "multipleRecordLinks"
+          "name": "作品"
         },
         {
+          "type": "multipleRecordLinks",
+          "options": {
+            "linkedTableId": "tbloZMxwcAxVuvBvN",
+            "isReversed": false,
+            "prefersSingleRecordLink": true,
+            "inverseLinkFieldId": "fldv2xIwtO2vPRe8J"
+          },
           "id": "fld3CVzy3LjZ3TPza",
-          "name": "インプリント",
-          "type": "multipleRecordLinks"
+          "name": "インプリント"
         },
         {
+          "type": "number",
+          "options": {
+            "precision": 1
+          },
           "id": "fldhnLI17yjSHZ6pc",
-          "name": "巻数",
-          "type": "number"
+          "name": "巻数"
         },
         {
+          "type": "multipleRecordLinks",
+          "options": {
+            "linkedTableId": "tbloW8fK9NsigigJ2",
+            "isReversed": false,
+            "prefersSingleRecordLink": false,
+            "inverseLinkFieldId": "fldng7v1hW5TnTEtB"
+          },
           "id": "flduxvEtuRcPg4Ckc",
-          "name": "作家",
-          "type": "multipleRecordLinks"
+          "name": "作家"
         },
         {
+          "type": "multipleRecordLinks",
+          "options": {
+            "linkedTableId": "tbloW8fK9NsigigJ2",
+            "isReversed": false,
+            "prefersSingleRecordLink": false,
+            "inverseLinkFieldId": "fldKvkA9esJvTx4ih"
+          },
           "id": "fldqKIBxlOoQsCEHL",
-          "name": "挿絵画家",
-          "type": "multipleRecordLinks"
+          "name": "挿絵画家"
         },
         {
+          "type": "singleSelect",
+          "options": {
+            "choices": [
+              {
+                "id": "selNSJgVr3ZqfX5IO",
+                "name": "pending",
+                "color": "yellowBright"
+              },
+              {
+                "id": "selhc5QqotRqCDgeO",
+                "name": "research",
+                "color": "blueLight2"
+              },
+              {
+                "id": "seliVnMLa9L0auOuj",
+                "name": "queued",
+                "color": "blueBright"
+              },
+              {
+                "id": "selTExqfdzA4gsiHc",
+                "name": "want",
+                "color": "greenLight2"
+              },
+              {
+                "id": "selHZqJzy8oX84a5Q",
+                "name": "proxy request",
+                "color": "orangeLight2"
+              },
+              {
+                "id": "selJgtlI091lstNan",
+                "name": "ordered",
+                "color": "purpleLight2"
+              },
+              {
+                "id": "sely3xS5Yf5zPZGIO",
+                "name": "purchased",
+                "color": "yellowLight2"
+              },
+              {
+                "id": "selxtxuhd9ff3JvHS",
+                "name": "shelved",
+                "color": "redLight2"
+              },
+              {
+                "id": "selpjKmTgh8bq908t",
+                "name": "boxed",
+                "color": "pinkBright"
+              },
+              {
+                "id": "sellpv7ztse6028YS",
+                "name": "duplicate",
+                "color": "grayLight2"
+              }
+            ]
+          },
           "id": "fldkufBMj5n0FFt4n",
-          "name": "status",
-          "type": "singleSelect"
+          "name": "status"
         },
         {
+          "type": "multipleRecordLinks",
+          "options": {
+            "linkedTableId": "tblUYSZt2peIFw2Xa",
+            "isReversed": false,
+            "prefersSingleRecordLink": true,
+            "inverseLinkFieldId": "fldYb7Y4EoWxs5nYj"
+          },
           "id": "fld3HacqtxYW4fsbb",
-          "name": "purchases",
-          "type": "multipleRecordLinks"
+          "name": "purchases"
         },
         {
+          "type": "multipleAttachments",
+          "options": {
+            "isReversed": false
+          },
           "id": "fldWoHzvPBYlESbgp",
-          "name": "cover",
-          "type": "multipleAttachments"
+          "name": "cover"
         },
         {
+          "type": "date",
+          "options": {
+            "dateFormat": {
+              "name": "iso",
+              "format": "YYYY-MM-DD"
+            }
+          },
           "id": "fldLxwpIAJOhIKqZr",
-          "name": "publish date",
-          "type": "date"
+          "name": "publish date"
         },
         {
+          "type": "createdTime",
+          "options": {
+            "result": {
+              "type": "dateTime",
+              "options": {
+                "dateFormat": {
+                  "name": "iso",
+                  "format": "YYYY-MM-DD"
+                },
+                "timeFormat": {
+                  "name": "24hour",
+                  "format": "HH:mm"
+                },
+                "timeZone": "client"
+              }
+            }
+          },
           "id": "fldPEUe4hIuKVjDYY",
-          "name": "Created",
-          "type": "createdTime"
+          "name": "Created"
         },
         {
+          "type": "lastModifiedTime",
+          "options": {
+            "isValid": true,
+            "referencedFieldIds": [],
+            "result": {
+              "type": "dateTime",
+              "options": {
+                "dateFormat": {
+                  "name": "iso",
+                  "format": "YYYY-MM-DD"
+                },
+                "timeFormat": {
+                  "name": "24hour",
+                  "format": "HH:mm"
+                },
+                "timeZone": "client"
+              }
+            }
+          },
           "id": "fldAonCTOfwkWk73L",
-          "name": "Last Modified",
-          "type": "lastModifiedTime"
+          "name": "Last Modified"
         },
         {
+          "type": "multilineText",
           "id": "fldlLk9S9DvD4w5v0",
-          "name": "notes",
-          "type": "multilineText"
+          "name": "notes"
+        }
+      ],
+      "views": [
+        {
+          "id": "viwomxTXk9RuGk2D7",
+          "name": "Grid view",
+          "type": "grid"
+        },
+        {
+          "id": "viwlJo7ac6iq7mSHI",
+          "name": "all volumes (with covers)",
+          "type": "gallery"
+        },
+        {
+          "id": "viwr3sTjRCM0U2Sni",
+          "name": "shopping by cover",
+          "type": "gallery"
         }
       ]
     },
@@ -524,54 +1447,161 @@
       "primaryFieldId": "fldQ9XRZoPcuHjfJF",
       "fields": [
         {
+          "type": "singleLineText",
           "id": "fldQ9XRZoPcuHjfJF",
-          "name": "雑誌名",
-          "type": "singleLineText"
+          "name": "雑誌名"
         },
         {
+          "type": "singleLineText",
           "id": "fldMyiBwkhozUZw1C",
-          "name": "Romanized name",
-          "type": "singleLineText"
+          "name": "Romanized name"
         },
         {
+          "type": "multipleRecordLinks",
+          "options": {
+            "linkedTableId": "tblcutLTtqrybBlGz",
+            "isReversed": false,
+            "prefersSingleRecordLink": true,
+            "inverseLinkFieldId": "fldUbxSVUVoihpAje"
+          },
           "id": "fldXtnsYiWdOgeSsV",
-          "name": "publisher",
-          "type": "multipleRecordLinks"
+          "name": "publisher"
         },
         {
+          "type": "singleSelect",
+          "options": {
+            "choices": [
+              {
+                "id": "sel1zzmojUYSOySAe",
+                "name": "magazine",
+                "color": "orangeLight1"
+              }
+            ]
+          },
           "id": "fldPfKjAyO4XgiGjZ",
-          "name": "type",
-          "type": "singleSelect"
+          "name": "type"
         },
         {
+          "type": "singleSelect",
+          "options": {
+            "choices": [
+              {
+                "id": "sel94JYIKWgu3fyLa",
+                "name": "none / all",
+                "color": "yellowBright"
+              },
+              {
+                "id": "seluJJCYMR6piYxyk",
+                "name": "shounen",
+                "color": "redBright"
+              },
+              {
+                "id": "sel7WYSggVS9sYmyg",
+                "name": "shoujo",
+                "color": "redLight2"
+              },
+              {
+                "id": "selj7saSyXtsT2Jxs",
+                "name": "seinen",
+                "color": "greenBright"
+              },
+              {
+                "id": "selkojD1lPhK5TbYs",
+                "name": "josei",
+                "color": "greenLight2"
+              },
+              {
+                "id": "selW1B0PH0Q5cdxms",
+                "name": "BL",
+                "color": "pinkBright"
+              },
+              {
+                "id": "selPQ5QhW3AaAIRTW",
+                "name": "yuri",
+                "color": "purpleBright"
+              }
+            ]
+          },
           "id": "fld63so8yYA4GPtDf",
-          "name": "demographic",
-          "type": "singleSelect"
+          "name": "demographic"
         },
         {
+          "type": "singleSelect",
+          "options": {
+            "choices": [
+              {
+                "id": "selQbbUVMg6ARoP4W",
+                "name": "weekly"
+              },
+              {
+                "id": "selVbp205ZoiKBcQg",
+                "name": "monthly"
+              },
+              {
+                "id": "selFRiyWgqUjmIN9r",
+                "name": "quarterly"
+              },
+              {
+                "id": "selZmJP6rL62s0nQ4",
+                "name": "semiannual"
+              },
+              {
+                "id": "selRqU7TR6mzXMIXA",
+                "name": "annual"
+              },
+              {
+                "id": "sel5a9rICtPg2mxm8",
+                "name": "irregular"
+              }
+            ]
+          },
           "id": "fldxcQbhHzmMCbtvV",
-          "name": "schedule",
-          "type": "singleSelect"
+          "name": "schedule"
         },
         {
+          "type": "multipleLookupValues",
+          "options": {
+            "isValid": true,
+            "recordLinkFieldId": "fldXtnsYiWdOgeSsV",
+            "fieldIdInLinkedTable": "fldsbttLAuXyxzCtJ",
+            "result": {
+              "type": "singleLineText"
+            }
+          },
           "id": "fldWvrVSrduTqmMOQ",
-          "name": "English publisher name",
-          "type": "multipleLookupValues"
+          "name": "English publisher name"
         },
         {
+          "type": "multipleRecordLinks",
+          "options": {
+            "linkedTableId": "tbln0j9HE34uKopkl",
+            "isReversed": false,
+            "prefersSingleRecordLink": false,
+            "inverseLinkFieldId": "fldDCHPcQ81kSDbWH"
+          },
           "id": "fldbXLU8JWObyRlnV",
-          "name": "号",
-          "type": "multipleRecordLinks"
+          "name": "号"
         },
         {
+          "type": "count",
+          "options": {
+            "isValid": true,
+            "recordLinkFieldId": "fldbXLU8JWObyRlnV"
+          },
           "id": "fldQmLcv4Km3bewy2",
-          "name": "合計",
-          "type": "count"
+          "name": "合計"
         },
         {
+          "type": "multilineText",
           "id": "fldTemeO1t4nLIV33",
-          "name": "Notes",
-          "type": "multilineText"
+          "name": "Notes"
+        }
+      ],
+      "views": [
+        {
+          "id": "viwm2jsEGSCKgg6RI",
+          "name": "Grid view",
+          "type": "grid"
         }
       ]
     },
@@ -581,64 +1611,156 @@
       "primaryFieldId": "fldlGjxaRToymL9Fk",
       "fields": [
         {
+          "type": "singleLineText",
           "id": "fldlGjxaRToymL9Fk",
-          "name": "title",
-          "type": "singleLineText"
+          "name": "title"
         },
         {
+          "type": "multipleRecordLinks",
+          "options": {
+            "linkedTableId": "tblLmf6jJQaXMOw8i",
+            "isReversed": false,
+            "prefersSingleRecordLink": true,
+            "inverseLinkFieldId": "fldbXLU8JWObyRlnV"
+          },
           "id": "fldDCHPcQ81kSDbWH",
-          "name": "periodical",
-          "type": "multipleRecordLinks"
+          "name": "periodical"
         },
         {
+          "type": "singleLineText",
           "id": "fldW4YtUbRzn8CXpM",
-          "name": "volume number",
-          "type": "singleLineText"
+          "name": "volume number"
         },
         {
+          "type": "date",
+          "options": {
+            "dateFormat": {
+              "name": "iso",
+              "format": "YYYY-MM-DD"
+            }
+          },
           "id": "fldEQs6nsgWQHnSKO",
           "name": "publication date",
-          "type": "date"
+          "description": "Date on cover (\"Mar 2024\"), NOT date issue was available for sale."
         },
         {
+          "type": "date",
+          "options": {
+            "dateFormat": {
+              "name": "iso",
+              "format": "YYYY-MM-DD"
+            }
+          },
           "id": "fld8rjJcOHlONFU0S",
           "name": "sale date",
-          "type": "date"
+          "description": "Date issue was made available at retailers and / or sent out to subscribers."
         },
         {
+          "type": "singleLineText",
           "id": "fldeU3U2itI4fwvDS",
-          "name": "# of pages",
-          "type": "singleLineText"
+          "name": "# of pages"
         },
         {
+          "type": "barcode",
           "id": "fldQSh68spbEkhQwH",
-          "name": "ISBN / ASIN",
-          "type": "barcode"
+          "name": "ISBN / ASIN"
         },
         {
+          "type": "singleSelect",
+          "options": {
+            "choices": [
+              {
+                "id": "sel8r4i9AwHKt0oy9",
+                "name": "want",
+                "color": "blueLight2"
+              },
+              {
+                "id": "selFId5D4dfmfd84U",
+                "name": "ordered",
+                "color": "cyanLight2"
+              },
+              {
+                "id": "selfI6KK4hGFGZafQ",
+                "name": "purchased",
+                "color": "yellowLight2"
+              },
+              {
+                "id": "selYPvLhtOk0C1Mdt",
+                "name": "shelved",
+                "color": "tealLight2"
+              },
+              {
+                "id": "selk36ixQOpKFbium",
+                "name": "boxed",
+                "color": "greenLight2"
+              }
+            ]
+          },
           "id": "fldnQJMMhGGvu44Qk",
-          "name": "status",
-          "type": "singleSelect"
+          "name": "status"
         },
         {
+          "type": "multipleRecordLinks",
+          "options": {
+            "linkedTableId": "tblUYSZt2peIFw2Xa",
+            "isReversed": false,
+            "prefersSingleRecordLink": true,
+            "inverseLinkFieldId": "fldHVIUNH6U3cE1hK"
+          },
           "id": "fld9cG7bzZtmlNwiS",
-          "name": "purchases",
-          "type": "multipleRecordLinks"
+          "name": "purchases"
         },
         {
+          "type": "singleSelect",
+          "options": {
+            "choices": [
+              {
+                "id": "selEfRrJ0zxnzNHG5",
+                "name": "physical",
+                "color": "redBright"
+              },
+              {
+                "id": "selBwm5Or65peqiB7",
+                "name": "digital",
+                "color": "blueLight2"
+              },
+              {
+                "id": "selCI2OBi7sQPRHhW",
+                "name": "both",
+                "color": "greenBright"
+              }
+            ]
+          },
           "id": "fldDFe5ob5oDIItuZ",
-          "name": "format",
-          "type": "singleSelect"
+          "name": "format"
         },
         {
+          "type": "multilineText",
           "id": "fld89hYXBn0jGa2Wz",
-          "name": "Notes",
-          "type": "multilineText"
+          "name": "Notes"
         },
         {
+          "type": "multipleRecordLinks",
+          "options": {
+            "linkedTableId": "tblq56fSC7TeefEdv",
+            "isReversed": false,
+            "prefersSingleRecordLink": false,
+            "inverseLinkFieldId": "fldTQ1mdSCrvM9IaD"
+          },
           "id": "fldmBKdUdm2uiuAqX",
-          "name": "stories",
-          "type": "multipleRecordLinks"
+          "name": "stories"
+        }
+      ],
+      "views": [
+        {
+          "id": "viwvtZSNAEOmyDBcg",
+          "name": "Grid view",
+          "type": "grid"
+        },
+        {
+          "id": "viw4CdABcf5Jtyjti",
+          "name": "organized",
+          "type": "grid"
         }
       ]
     },
@@ -648,154 +1770,404 @@
       "primaryFieldId": "fldPKlN6sDwby3RdR",
       "fields": [
         {
+          "type": "singleLineText",
           "id": "fldPKlN6sDwby3RdR",
-          "name": "原題",
-          "type": "singleLineText"
+          "name": "原題"
         },
         {
+          "type": "formula",
+          "options": {
+            "isValid": true,
+            "formula": "IF({fldhTM9HmePCs6WRa}, {fldhTM9HmePCs6WRa}, IF({fldMP6sNxYcPnW3WD}, {fldMP6sNxYcPnW3WD}, {fldPKlN6sDwby3RdR}))",
+            "referencedFieldIds": [
+              "fldhTM9HmePCs6WRa",
+              "fldMP6sNxYcPnW3WD",
+              "fldPKlN6sDwby3RdR"
+            ],
+            "result": {
+              "type": "singleLineText"
+            }
+          },
           "id": "fldSyxdGUH7xUa9SE",
-          "name": "public title",
-          "type": "formula"
+          "name": "public title"
         },
         {
+          "type": "checkbox",
+          "options": {
+            "icon": "dot",
+            "color": "tealBright"
+          },
           "id": "fldee2iqL8ivt1jTE",
-          "name": "アンソロジー",
-          "type": "checkbox"
+          "name": "アンソロジー"
         },
         {
+          "type": "checkbox",
+          "options": {
+            "icon": "heart",
+            "color": "orangeBright"
+          },
           "id": "fldmQHqpX5w3Kimqy",
-          "name": "完結",
-          "type": "checkbox"
+          "name": "完結"
         },
         {
+          "type": "number",
+          "options": {
+            "precision": 0
+          },
           "id": "fldi2NeEzgtfAImpT",
           "name": "日本版所持",
-          "type": "number"
+          "description": "newest owned in Japanese"
         },
         {
+          "type": "number",
+          "options": {
+            "precision": 0
+          },
           "id": "fldmTLVBEGZ3sc7kN",
           "name": "日本版既刊",
-          "type": "number"
+          "description": "newest volume in Japanese"
         },
         {
+          "type": "url",
           "id": "flddTm25eUgBsyrhT",
-          "name": "JP series page",
-          "type": "url"
+          "name": "JP series page"
         },
         {
+          "type": "url",
           "id": "fldGOTmbuXR37XmgF",
           "name": "US series page",
-          "type": "url"
+          "description": "I am *not* normalizing these in to yet another habtm."
         },
         {
+          "type": "singleLineText",
           "id": "fldMP6sNxYcPnW3WD",
-          "name": "scanlation title",
-          "type": "singleLineText"
+          "name": "scanlation title"
         },
         {
+          "type": "url",
           "id": "fldswMAtIxcNR830c",
-          "name": "scanlation",
-          "type": "url"
+          "name": "scanlation"
         },
         {
+          "type": "singleLineText",
           "id": "fldhTM9HmePCs6WRa",
-          "name": "licensed title",
-          "type": "singleLineText"
+          "name": "licensed title"
         },
         {
+          "type": "url",
           "id": "fldNMjYkLDOPngFYd",
-          "name": "Baka Updates",
-          "type": "url"
+          "name": "Baka Updates"
         },
         {
+          "type": "multipleRecordLinks",
+          "options": {
+            "linkedTableId": "tblXcd6NK8KeiblbU",
+            "isReversed": false,
+            "prefersSingleRecordLink": true,
+            "inverseLinkFieldId": "fldpDI1u6D4ixjNR0"
+          },
           "id": "fldh8uGJkSfURFzLy",
-          "name": "関連作品",
-          "type": "multipleRecordLinks"
+          "name": "関連作品"
         },
         {
+          "type": "singleSelect",
+          "options": {
+            "choices": [
+              {
+                "id": "selmQU3hW2KKcLmD6",
+                "name": "アンソロジー",
+                "color": "blueLight2"
+              },
+              {
+                "id": "sel19JW2KAqvFb2Lf",
+                "name": "外伝",
+                "color": "blueLight1"
+              },
+              {
+                "id": "selqtDwkuoQFyYPeo",
+                "name": "スピンオフ",
+                "color": "cyanLight2"
+              },
+              {
+                "id": "selmRnBhGOZMAzlr6",
+                "name": "小説化",
+                "color": "tealLight2"
+              },
+              {
+                "id": "selFc1ex8raZ0BoHu",
+                "name": "漫画化",
+                "color": "greenLight2"
+              },
+              {
+                "id": "seloGmnhL7wePKn1r",
+                "name": "ガイド",
+                "color": "yellowLight2"
+              },
+              {
+                "id": "self8Q0EWZV8Nd772",
+                "name": "図版",
+                "color": "orangeLight2"
+              },
+              {
+                "id": "selvYTcyHbQLZId6N",
+                "name": "付属",
+                "color": "redLight2"
+              },
+              {
+                "id": "selmqBw0uIO74LKxu",
+                "name": "続編",
+                "color": "pinkLight2"
+              },
+              {
+                "id": "selK5NI0EDnbPHMb8",
+                "name": "過去編",
+                "color": "purpleLight2"
+              },
+              {
+                "id": "selUeEt8FNmOsqZJ1",
+                "name": "増補",
+                "color": "grayLight2"
+              }
+            ]
+          },
           "id": "fldz1HVUDSCkrDZnJ",
-          "name": "関連の種類",
-          "type": "singleSelect"
+          "name": "関連の種類"
         },
         {
+          "type": "checkbox",
+          "options": {
+            "icon": "check",
+            "color": "orangeBright"
+          },
           "id": "flduN2EfZLH7kErYZ",
-          "name": "licensed?",
-          "type": "checkbox"
+          "name": "licensed?"
         },
         {
+          "type": "number",
+          "options": {
+            "precision": 0
+          },
           "id": "fldGqPMa1pj3LM3W1",
           "name": "英語版所持",
-          "type": "number"
+          "description": "newest owned EN"
         },
         {
+          "type": "number",
+          "options": {
+            "precision": 0
+          },
           "id": "fldGuBPODYg6kgHA5",
           "name": "英語版既刊",
-          "type": "number"
+          "description": "newest published in English"
         },
         {
+          "type": "multipleRecordLinks",
+          "options": {
+            "linkedTableId": "tblcutLTtqrybBlGz",
+            "isReversed": false,
+            "prefersSingleRecordLink": true,
+            "inverseLinkFieldId": "fldj48UQ3nuTBAaO1"
+          },
           "id": "fldvcndiphGFniCJF",
-          "name": "Japanese publisher",
-          "type": "multipleRecordLinks"
+          "name": "Japanese publisher"
         },
         {
+          "type": "multipleRecordLinks",
+          "options": {
+            "linkedTableId": "tblcutLTtqrybBlGz",
+            "isReversed": false,
+            "prefersSingleRecordLink": true,
+            "inverseLinkFieldId": "fldIiRsqQVykU3sRU"
+          },
           "id": "fldbMdPRQAUdj1p7S",
-          "name": "American publisher",
-          "type": "multipleRecordLinks"
+          "name": "American publisher"
         },
         {
+          "type": "formula",
+          "options": {
+            "isValid": true,
+            "formula": "{fldmTLVBEGZ3sc7kN} - {fldi2NeEzgtfAImpT}",
+            "referencedFieldIds": [
+              "fldmTLVBEGZ3sc7kN",
+              "fldi2NeEzgtfAImpT"
+            ],
+            "result": {
+              "type": "number",
+              "options": {
+                "precision": 0
+              }
+            }
+          },
           "id": "fldrrtuHziiLm9ybP",
-          "name": "Unpurchased volumes",
-          "type": "formula"
+          "name": "Unpurchased volumes"
         },
         {
+          "type": "multipleRecordLinks",
+          "options": {
+            "linkedTableId": "tblQ9IrSgJvGaxBdW",
+            "isReversed": false,
+            "prefersSingleRecordLink": false,
+            "inverseLinkFieldId": "fldfLfoyZm7gKBJ7k"
+          },
           "id": "fldMOXrdWLbXKbGdM",
-          "name": "manga",
-          "type": "multipleRecordLinks"
+          "name": "manga"
         },
         {
+          "type": "multipleRecordLinks",
+          "options": {
+            "linkedTableId": "tbl7eBgGJU99Zbsge",
+            "isReversed": false,
+            "prefersSingleRecordLink": false,
+            "inverseLinkFieldId": "fldUvOmIkVWUr4WKB"
+          },
           "id": "fld2PuePwnVGPauns",
-          "name": "電子の巻",
-          "type": "multipleRecordLinks"
+          "name": "電子の巻"
         },
         {
+          "type": "multipleRecordLinks",
+          "options": {
+            "linkedTableId": "tblRFkA38JTMTPbrs",
+            "isReversed": false,
+            "prefersSingleRecordLink": false,
+            "inverseLinkFieldId": "fldgfL8imuQxzOsnz"
+          },
           "id": "fldIMfkP3EZ3O97wg",
-          "name": "LN volumes",
-          "type": "multipleRecordLinks"
+          "name": "LN volumes"
         },
         {
+          "type": "multipleRecordLinks",
+          "options": {
+            "linkedTableId": "tbl4DSHrNW2op1SfF",
+            "isReversed": false,
+            "prefersSingleRecordLink": false,
+            "inverseLinkFieldId": "fldorzeaSYEL2aXLa"
+          },
           "id": "fld2dzeuxXqrO8TF9",
-          "name": "doujinshi",
-          "type": "multipleRecordLinks"
+          "name": "doujinshi"
         },
         {
+          "type": "multipleRecordLinks",
+          "options": {
+            "linkedTableId": "tblq56fSC7TeefEdv",
+            "isReversed": false,
+            "prefersSingleRecordLink": false,
+            "inverseLinkFieldId": "fldR7OUgJ4Xl9w8uB"
+          },
           "id": "fldRDKH4fwRYhwlJN",
-          "name": "stories",
-          "type": "multipleRecordLinks"
+          "name": "stories"
         },
         {
+          "type": "richText",
           "id": "fldgqQNmvfsbeEtcz",
-          "name": "Notes",
-          "type": "richText"
+          "name": "Notes"
         },
         {
+          "type": "dateTime",
+          "options": {
+            "dateFormat": {
+              "name": "local",
+              "format": "l"
+            },
+            "timeFormat": {
+              "name": "24hour",
+              "format": "HH:mm"
+            },
+            "timeZone": "utc"
+          },
           "id": "fld2BYhCRQmjIzIUZ",
-          "name": "last checked",
-          "type": "dateTime"
+          "name": "last checked"
         },
         {
+          "type": "createdTime",
+          "options": {
+            "result": {
+              "type": "dateTime",
+              "options": {
+                "dateFormat": {
+                  "name": "local",
+                  "format": "l"
+                },
+                "timeFormat": {
+                  "name": "24hour",
+                  "format": "HH:mm"
+                },
+                "timeZone": "client"
+              }
+            }
+          },
           "id": "fldRP5Zf5HYnjqy1n",
-          "name": "Created",
-          "type": "createdTime"
+          "name": "Created"
         },
         {
+          "type": "lastModifiedTime",
+          "options": {
+            "isValid": true,
+            "referencedFieldIds": [],
+            "result": {
+              "type": "dateTime",
+              "options": {
+                "dateFormat": {
+                  "name": "local",
+                  "format": "l"
+                },
+                "timeFormat": {
+                  "name": "12hour",
+                  "format": "h:mma"
+                },
+                "timeZone": "client"
+              }
+            }
+          },
           "id": "fldWbBaeqWJIdQ41v",
-          "name": "Last Modified",
-          "type": "lastModifiedTime"
+          "name": "Last Modified"
         },
         {
+          "type": "multipleRecordLinks",
+          "options": {
+            "linkedTableId": "tblXcd6NK8KeiblbU",
+            "isReversed": false,
+            "prefersSingleRecordLink": false,
+            "inverseLinkFieldId": "fldh8uGJkSfURFzLy"
+          },
           "id": "fldpDI1u6D4ixjNR0",
-          "name": "From field: 関連作品",
-          "type": "multipleRecordLinks"
+          "name": "From field: 関連作品"
+        }
+      ],
+      "views": [
+        {
+          "id": "viw8l4qB9ZvJNNZqa",
+          "name": "default",
+          "type": "grid"
+        },
+        {
+          "id": "viw1zRu7TsBsXt11u",
+          "name": "related works",
+          "type": "grid"
+        },
+        {
+          "id": "viw1TcFhgHTtU9VHp",
+          "name": "Updatable",
+          "type": "grid"
+        },
+        {
+          "id": "viwdeQK3xI8pW5wI1",
+          "name": "Punchlist",
+          "type": "grid"
+        },
+        {
+          "id": "viwcE4uEjm0cCuwyt",
+          "name": "Learning opportunities",
+          "type": "grid"
+        },
+        {
+          "id": "viwbqAdMoZJLu4JdQ",
+          "name": "Possible scanlations",
+          "type": "grid"
+        },
+        {
+          "id": "viwqWI2v9H5NGfIAu",
+          "name": "Ongoing",
+          "type": "grid"
         }
       ]
     },
@@ -805,54 +2177,101 @@
       "primaryFieldId": "fldiEYuCn6ySvoaxy",
       "fields": [
         {
+          "type": "singleLineText",
           "id": "fldiEYuCn6ySvoaxy",
-          "name": "Name",
-          "type": "singleLineText"
+          "name": "Name"
         },
         {
+          "type": "singleSelect",
+          "options": {
+            "choices": [
+              {
+                "id": "selHWdFXclrYjByEk",
+                "name": "chapter",
+                "color": "cyanLight2"
+              },
+              {
+                "id": "selcEmu2laylLOxq8",
+                "name": "one-shot",
+                "color": "redLight2"
+              }
+            ]
+          },
           "id": "fldpUzokVZG3Xv0uZ",
-          "name": "type",
-          "type": "singleSelect"
+          "name": "type"
         },
         {
+          "type": "multipleRecordLinks",
+          "options": {
+            "linkedTableId": "tbln0j9HE34uKopkl",
+            "isReversed": false,
+            "prefersSingleRecordLink": false,
+            "inverseLinkFieldId": "fldmBKdUdm2uiuAqX"
+          },
           "id": "fldTQ1mdSCrvM9IaD",
-          "name": "publication",
-          "type": "multipleRecordLinks"
+          "name": "publication"
         },
         {
+          "type": "multipleRecordLinks",
+          "options": {
+            "linkedTableId": "tbloW8fK9NsigigJ2",
+            "isReversed": false,
+            "prefersSingleRecordLink": false,
+            "inverseLinkFieldId": "fldwEHJSGrbIMJBHh"
+          },
           "id": "fldO26wwrZ1ekBtex",
-          "name": "mangaka",
-          "type": "multipleRecordLinks"
+          "name": "mangaka"
         },
         {
+          "type": "singleLineText",
           "id": "fldjyJn8K5z6FXPgm",
-          "name": "pp.",
-          "type": "singleLineText"
+          "name": "pp."
         },
         {
+          "type": "multipleRecordLinks",
+          "options": {
+            "linkedTableId": "tblXcd6NK8KeiblbU",
+            "isReversed": false,
+            "prefersSingleRecordLink": true,
+            "inverseLinkFieldId": "fldRDKH4fwRYhwlJN"
+          },
           "id": "fldR7OUgJ4Xl9w8uB",
-          "name": "series",
-          "type": "multipleRecordLinks"
+          "name": "series"
         },
         {
+          "type": "singleLineText",
           "id": "fldeUIeqVU7hnRCcN",
-          "name": "chapter no.",
-          "type": "singleLineText"
+          "name": "chapter no."
         },
         {
+          "type": "url",
           "id": "fldzs6lJLpiRJXAtK",
-          "name": "scanlation",
-          "type": "url"
+          "name": "scanlation"
         },
         {
+          "type": "multilineText",
           "id": "fldX3eVyWUdQdjh0M",
-          "name": "Notes",
-          "type": "multilineText"
+          "name": "Notes"
         },
         {
+          "type": "multipleLookupValues",
+          "options": {
+            "isValid": true,
+            "recordLinkFieldId": "fldO26wwrZ1ekBtex",
+            "fieldIdInLinkedTable": "fldvq98TbVudOW8SX",
+            "result": {
+              "type": "singleLineText"
+            }
+          },
           "id": "fld5kHiF5pcEfwnNp",
-          "name": "音読み (from mangaka)",
-          "type": "multipleLookupValues"
+          "name": "音読み (from mangaka)"
+        }
+      ],
+      "views": [
+        {
+          "id": "viwy8omRHsGGtzerL",
+          "name": "Grid view",
+          "type": "grid"
         }
       ]
     },
@@ -862,94 +2281,156 @@
       "primaryFieldId": "fldFQ5Ck7QXFgzta2",
       "fields": [
         {
+          "type": "singleLineText",
           "id": "fldFQ5Ck7QXFgzta2",
-          "name": "名前",
-          "type": "singleLineText"
+          "name": "名前"
         },
         {
+          "type": "singleLineText",
           "id": "fldvq98TbVudOW8SX",
           "name": "ヨミ",
-          "type": "singleLineText"
+          "description": "Phonetic reading for use in gojūon sorting."
         },
         {
+          "type": "singleLineText",
           "id": "fldAGfE7JBsompZHY",
-          "name": "romaji name",
-          "type": "singleLineText"
+          "name": "romaji name"
         },
         {
+          "type": "multipleRecordLinks",
+          "options": {
+            "linkedTableId": "tblNZ6o2JYzDKhSiN",
+            "isReversed": false,
+            "prefersSingleRecordLink": false,
+            "inverseLinkFieldId": "fldN9meLJWfJLZqgT"
+          },
           "id": "fldH0yzhCKoqmymOV",
-          "name": "サークル",
-          "type": "multipleRecordLinks"
+          "name": "サークル"
         },
         {
+          "type": "url",
           "id": "fldciFdyZ0rrgx4wN",
-          "name": "Baka Updates",
-          "type": "url"
+          "name": "Baka Updates"
         },
         {
+          "type": "url",
           "id": "fldD3yHYi8eYGu4MQ",
-          "name": "Bsky",
-          "type": "url"
+          "name": "Bsky"
         },
         {
+          "type": "url",
           "id": "fld8K0pGdMNvvmwlg",
-          "name": "X",
-          "type": "url"
+          "name": "X"
         },
         {
+          "type": "url",
           "id": "fldCiyAwQG0VTesbK",
-          "name": "Pixiv",
-          "type": "url"
+          "name": "Pixiv"
         },
         {
+          "type": "url",
           "id": "fldEBlUxtY5IxC5Oa",
-          "name": "BOOTH",
-          "type": "url"
+          "name": "BOOTH"
         },
         {
+          "type": "multipleRecordLinks",
+          "options": {
+            "linkedTableId": "tblQ9IrSgJvGaxBdW",
+            "isReversed": false,
+            "prefersSingleRecordLink": false,
+            "inverseLinkFieldId": "fldHvC9SsMi2LTi77"
+          },
           "id": "fldxfpynMC7iFv4Df",
-          "name": "manga",
-          "type": "multipleRecordLinks"
+          "name": "manga"
         },
         {
+          "type": "multipleRecordLinks",
+          "options": {
+            "linkedTableId": "tbl4DSHrNW2op1SfF",
+            "isReversed": false,
+            "prefersSingleRecordLink": false,
+            "inverseLinkFieldId": "fld4dsgNqOkDNBrI9"
+          },
           "id": "fldSaWp9blEaJ1Nvq",
-          "name": "doujinshi",
-          "type": "multipleRecordLinks"
+          "name": "doujinshi"
         },
         {
+          "type": "multipleRecordLinks",
+          "options": {
+            "linkedTableId": "tblq56fSC7TeefEdv",
+            "isReversed": false,
+            "prefersSingleRecordLink": false,
+            "inverseLinkFieldId": "fldO26wwrZ1ekBtex"
+          },
           "id": "fldwEHJSGrbIMJBHh",
-          "name": "stories",
-          "type": "multipleRecordLinks"
+          "name": "stories"
         },
         {
+          "type": "multipleRecordLinks",
+          "options": {
+            "linkedTableId": "tblRFkA38JTMTPbrs",
+            "isReversed": false,
+            "prefersSingleRecordLink": false,
+            "inverseLinkFieldId": "flduxvEtuRcPg4Ckc"
+          },
           "id": "fldng7v1hW5TnTEtB",
-          "name": "books (author)",
-          "type": "multipleRecordLinks"
+          "name": "books (author)"
         },
         {
+          "type": "multipleRecordLinks",
+          "options": {
+            "linkedTableId": "tblRFkA38JTMTPbrs",
+            "isReversed": false,
+            "prefersSingleRecordLink": false,
+            "inverseLinkFieldId": "fldqKIBxlOoQsCEHL"
+          },
           "id": "fldKvkA9esJvTx4ih",
-          "name": "books (illustrator)",
-          "type": "multipleRecordLinks"
+          "name": "books (illustrator)"
         },
         {
+          "type": "multipleRecordLinks",
+          "options": {
+            "linkedTableId": "tbl7eBgGJU99Zbsge",
+            "isReversed": false,
+            "prefersSingleRecordLink": false,
+            "inverseLinkFieldId": "flde0bYtA67XmLoSR"
+          },
           "id": "fld8k0MPUiKidvwuE",
-          "name": "電子の巻",
-          "type": "multipleRecordLinks"
+          "name": "電子の巻"
         },
         {
+          "type": "multipleRecordLinks",
+          "options": {
+            "linkedTableId": "tbloW8fK9NsigigJ2",
+            "isReversed": false,
+            "prefersSingleRecordLink": false,
+            "inverseLinkFieldId": "fld4P2ykpEcLKaExG"
+          },
           "id": "fld4FNPRgpyDlG1zz",
-          "name": "別名",
-          "type": "multipleRecordLinks"
+          "name": "別名"
         },
         {
+          "type": "multipleRecordLinks",
+          "options": {
+            "linkedTableId": "tbloW8fK9NsigigJ2",
+            "isReversed": false,
+            "prefersSingleRecordLink": false,
+            "inverseLinkFieldId": "fld4FNPRgpyDlG1zz"
+          },
           "id": "fld4P2ykpEcLKaExG",
-          "name": "From field: 別名",
-          "type": "multipleRecordLinks"
+          "name": "From field: 別名"
         },
         {
+          "type": "richText",
           "id": "fldkrpMtjeARXn7Sa",
-          "name": "notes",
-          "type": "richText"
+          "name": "notes"
+        }
+      ],
+      "views": [
+        {
+          "id": "viwMXHQjfR6QC9mYh",
+          "name": "Grid view",
+          "type": "grid"
         }
       ]
     },
@@ -959,54 +2440,73 @@
       "primaryFieldId": "fldUxyWv2m4WMj7z9",
       "fields": [
         {
+          "type": "singleLineText",
           "id": "fldUxyWv2m4WMj7z9",
-          "name": "Name",
-          "type": "singleLineText"
+          "name": "Name"
         },
         {
+          "type": "multipleRecordLinks",
+          "options": {
+            "linkedTableId": "tbloW8fK9NsigigJ2",
+            "isReversed": false,
+            "prefersSingleRecordLink": false,
+            "inverseLinkFieldId": "fldH0yzhCKoqmymOV"
+          },
           "id": "fldN9meLJWfJLZqgT",
-          "name": "著者",
-          "type": "multipleRecordLinks"
+          "name": "著者"
         },
         {
+          "type": "singleLineText",
           "id": "fldcHPaUfrnBKvZhQ",
-          "name": "ヨミ",
-          "type": "singleLineText"
+          "name": "ヨミ"
         },
         {
+          "type": "singleLineText",
           "id": "fldZsqF0uJgNErk0G",
-          "name": "romaji name",
-          "type": "singleLineText"
+          "name": "romaji name"
         },
         {
+          "type": "url",
           "id": "fldiySp4i2xdpVj4h",
-          "name": "X",
-          "type": "url"
+          "name": "X"
         },
         {
+          "type": "url",
           "id": "fldjzG0K13KwIuO9o",
-          "name": "メロンブックス",
-          "type": "url"
+          "name": "メロンブックス"
         },
         {
+          "type": "url",
           "id": "fldeQYXYYeGcmQQvI",
-          "name": "pixiv",
-          "type": "url"
+          "name": "pixiv"
         },
         {
+          "type": "url",
           "id": "fldOpVHVXMMngcGpd",
-          "name": "BOOTH",
-          "type": "url"
+          "name": "BOOTH"
         },
         {
+          "type": "multipleRecordLinks",
+          "options": {
+            "linkedTableId": "tbl4DSHrNW2op1SfF",
+            "isReversed": false,
+            "prefersSingleRecordLink": false,
+            "inverseLinkFieldId": "fldUoFpsw0l4wQ6Ld"
+          },
           "id": "fldwfnxVmCOGLtzFM",
-          "name": "doujinshi",
-          "type": "multipleRecordLinks"
+          "name": "doujinshi"
         },
         {
+          "type": "multilineText",
           "id": "fld8GBZ1rkVo8yjRn",
-          "name": "notes",
-          "type": "multilineText"
+          "name": "notes"
+        }
+      ],
+      "views": [
+        {
+          "id": "viwfSlOmeMjCrfsso",
+          "name": "Grid view",
+          "type": "grid"
         }
       ]
     },
@@ -1016,29 +2516,56 @@
       "primaryFieldId": "fldcnz6l2P2O5h4C0",
       "fields": [
         {
+          "type": "singleLineText",
           "id": "fldcnz6l2P2O5h4C0",
-          "name": "name",
-          "type": "singleLineText"
+          "name": "name"
         },
         {
+          "type": "url",
           "id": "fldnG9fKvVxQurDlI",
-          "name": "URL",
-          "type": "url"
+          "name": "URL"
         },
         {
+          "type": "singleSelect",
+          "options": {
+            "choices": [
+              {
+                "id": "selV5EfT0kGycwOVM",
+                "name": "USA",
+                "color": "blueBright"
+              },
+              {
+                "id": "sel7uaEcBZfNWocHO",
+                "name": "日本",
+                "color": "redBright"
+              }
+            ]
+          },
           "id": "fldwEYKtBys3hUFuy",
-          "name": "country",
-          "type": "singleSelect"
+          "name": "country"
         },
         {
+          "type": "multilineText",
           "id": "fldlN3xJbVAHLeIvc",
-          "name": "Notes",
-          "type": "multilineText"
+          "name": "Notes"
         },
         {
+          "type": "multipleRecordLinks",
+          "options": {
+            "linkedTableId": "tblUYSZt2peIFw2Xa",
+            "isReversed": false,
+            "prefersSingleRecordLink": false,
+            "inverseLinkFieldId": "fldhdrZ9eN7TFEfyy"
+          },
           "id": "flduO5fm6NnWsmdM5",
-          "name": "orders",
-          "type": "multipleRecordLinks"
+          "name": "orders"
+        }
+      ],
+      "views": [
+        {
+          "id": "viwvSpe5eWDUFnC4N",
+          "name": "Grid view",
+          "type": "grid"
         }
       ]
     },
@@ -1048,94 +2575,273 @@
       "primaryFieldId": "fldM7OjUcCmGIEObw",
       "fields": [
         {
+          "type": "singleLineText",
           "id": "fldM7OjUcCmGIEObw",
-          "name": "name",
-          "type": "singleLineText"
+          "name": "name"
         },
         {
+          "type": "singleLineText",
           "id": "fldLlguggDgJMbhzh",
-          "name": "store order ID",
-          "type": "singleLineText"
+          "name": "store order ID"
         },
         {
+          "type": "date",
+          "options": {
+            "dateFormat": {
+              "name": "iso",
+              "format": "YYYY-MM-DD"
+            }
+          },
           "id": "fldhYNYXnOremEyoo",
-          "name": "date",
-          "type": "date"
+          "name": "date"
         },
         {
+          "type": "singleSelect",
+          "options": {
+            "choices": [
+              {
+                "id": "sellUckmdQdkUpAEo",
+                "name": "cart",
+                "color": "yellowBright"
+              },
+              {
+                "id": "selxKFh5OhVBvZeYn",
+                "name": "placed",
+                "color": "greenBright"
+              },
+              {
+                "id": "selOQE1oixFDu3C8M",
+                "name": "shipped",
+                "color": "blueBright"
+              },
+              {
+                "id": "sel4t4FwDDVcU0lGt",
+                "name": "arrived",
+                "color": "purpleBright"
+              },
+              {
+                "id": "selCGgL8zGcUEzs7o",
+                "name": "in luggage",
+                "color": "yellowDark1"
+              },
+              {
+                "id": "seldmtmglectN3lcD",
+                "name": "brought home",
+                "color": "greenLight1"
+              },
+              {
+                "id": "selmkpGOBudrO6HY2",
+                "name": "shelved",
+                "color": "redLight1"
+              }
+            ]
+          },
           "id": "fldDKvbvTOoIw1xVG",
-          "name": "status",
-          "type": "singleSelect"
+          "name": "status"
         },
         {
+          "type": "multipleRecordLinks",
+          "options": {
+            "linkedTableId": "tblQ6uorLlkH1VlaT",
+            "isReversed": false,
+            "prefersSingleRecordLink": true,
+            "inverseLinkFieldId": "flduO5fm6NnWsmdM5"
+          },
           "id": "fldhdrZ9eN7TFEfyy",
-          "name": "販売店",
-          "type": "multipleRecordLinks"
+          "name": "販売店"
         },
         {
+          "type": "multipleLookupValues",
+          "options": {
+            "isValid": true,
+            "recordLinkFieldId": "fldhRn309xn4uHqLU",
+            "fieldIdInLinkedTable": "fldQKwbCps5o7nC1M",
+            "result": {
+              "type": "multipleAttachments",
+              "options": {
+                "isReversed": false
+              }
+            }
+          },
           "id": "fldnaAbN1tNrCP1T2",
-          "name": "cover (from volumes)",
-          "type": "multipleLookupValues"
+          "name": "cover (from volumes)"
         },
         {
+          "type": "singleSelect",
+          "options": {
+            "choices": [
+              {
+                "id": "seleRNBJVUiGFv3Q6",
+                "name": "DHL",
+                "color": "yellowBright"
+              },
+              {
+                "id": "selsbKUQKgiMcHpto",
+                "name": "Prime Delivery",
+                "color": "yellowLight1"
+              },
+              {
+                "id": "selF2Ub6fSYbrZJmv",
+                "name": "Amazon Overseas",
+                "color": "yellowLight1"
+              },
+              {
+                "id": "sel9Df2dOhUbYkhn6",
+                "name": "EMS",
+                "color": "yellowLight2"
+              },
+              {
+                "id": "selkMxNkVAOY8lORS",
+                "name": "FedEx",
+                "color": "purpleBright"
+              },
+              {
+                "id": "selZNaDCnbHcXO0CT",
+                "name": "UPS",
+                "color": "yellowDark1"
+              },
+              {
+                "id": "selsxSTelCT0iPl4P",
+                "name": "Japan Post / USPS",
+                "color": "redBright"
+              },
+              {
+                "id": "seltMPuKHdBpkpUnJ",
+                "name": "USPS Priority",
+                "color": "blueBright"
+              }
+            ]
+          },
           "id": "fldrRgUBC8QBT0Reb",
-          "name": "shipping method",
-          "type": "singleSelect"
+          "name": "shipping method"
         },
         {
+          "type": "currency",
+          "options": {
+            "precision": 0,
+            "symbol": "¥"
+          },
           "id": "fld7qIJWQ47pd8qWP",
-          "name": "shipping",
-          "type": "currency"
+          "name": "shipping"
         },
         {
+          "type": "currency",
+          "options": {
+            "precision": 0,
+            "symbol": "¥"
+          },
           "id": "fldfQBI0A7fCW9N2y",
-          "name": "fees",
-          "type": "currency"
+          "name": "fees"
         },
         {
+          "type": "currency",
+          "options": {
+            "precision": 0,
+            "symbol": "¥"
+          },
           "id": "fldTKH3cicEseJbRv",
-          "name": "total ¥",
-          "type": "currency"
+          "name": "total ¥"
         },
         {
+          "type": "currency",
+          "options": {
+            "precision": 2,
+            "symbol": "$"
+          },
           "id": "fldy2zhd2lIzthMbX",
-          "name": "total $",
-          "type": "currency"
+          "name": "total $"
         },
         {
+          "type": "url",
           "id": "fld3G1vGPB3JW7Glw",
-          "name": "order page",
-          "type": "url"
+          "name": "order page"
         },
         {
+          "type": "multipleRecordLinks",
+          "options": {
+            "linkedTableId": "tblQ9IrSgJvGaxBdW",
+            "isReversed": false,
+            "prefersSingleRecordLink": false,
+            "inverseLinkFieldId": "flduVA26DL8UnVViQ"
+          },
           "id": "fldhRn309xn4uHqLU",
-          "name": "volumes",
-          "type": "multipleRecordLinks"
+          "name": "volumes"
         },
         {
+          "type": "multipleRecordLinks",
+          "options": {
+            "linkedTableId": "tblRFkA38JTMTPbrs",
+            "isReversed": false,
+            "prefersSingleRecordLink": false,
+            "inverseLinkFieldId": "fld3HacqtxYW4fsbb"
+          },
           "id": "fldYb7Y4EoWxs5nYj",
-          "name": "LN volumes",
-          "type": "multipleRecordLinks"
+          "name": "LN volumes"
         },
         {
+          "type": "multipleRecordLinks",
+          "options": {
+            "linkedTableId": "tbln0j9HE34uKopkl",
+            "isReversed": false,
+            "prefersSingleRecordLink": false,
+            "inverseLinkFieldId": "fld9cG7bzZtmlNwiS"
+          },
           "id": "fldHVIUNH6U3cE1hK",
-          "name": "issues",
-          "type": "multipleRecordLinks"
+          "name": "issues"
         },
         {
+          "type": "createdTime",
+          "options": {
+            "result": {
+              "type": "dateTime",
+              "options": {
+                "dateFormat": {
+                  "name": "local",
+                  "format": "l"
+                },
+                "timeFormat": {
+                  "name": "24hour",
+                  "format": "HH:mm"
+                },
+                "timeZone": "utc"
+              }
+            }
+          },
           "id": "fldv6dzyQnMdU6qy4",
-          "name": "Created",
-          "type": "createdTime"
+          "name": "Created"
         },
         {
+          "type": "multilineText",
           "id": "fldGlR4eD1uSNUKwp",
-          "name": "notes",
-          "type": "multilineText"
+          "name": "notes"
         },
         {
+          "type": "multipleRecordLinks",
+          "options": {
+            "linkedTableId": "tbl7eBgGJU99Zbsge",
+            "isReversed": false,
+            "prefersSingleRecordLink": false,
+            "inverseLinkFieldId": "fldHOfEB7Pg2xC9YU"
+          },
           "id": "fldxFQjtpVzBvXxOP",
-          "name": "電子の巻",
-          "type": "multipleRecordLinks"
+          "name": "電子の巻"
+        }
+      ],
+      "views": [
+        {
+          "id": "viwIMcyrqy6a5XjSh",
+          "name": "default",
+          "type": "grid"
+        },
+        {
+          "id": "viw5TtZDpLEKQYAkp",
+          "name": "no store set",
+          "type": "grid"
+        },
+        {
+          "id": "viwlpxwHCpU98lc8d",
+          "name": "manifests",
+          "type": "levels"
         }
       ]
     }
