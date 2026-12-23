@@ -29,6 +29,7 @@ from tests.deploy.conftest import (
     EMAIL,
     PASSWORD,
     REPO,
+    compose,
     docker_available,
     fresh_code,
 )
@@ -588,14 +589,41 @@ def test_cors_url_saved_byte_for_byte(stack, image_host, attach):
     _save_and_check(page, stack, manifestation, "cover.jpg", "image/jpeg")
 
 
+def _requests_made(stack) -> int:
+    """How many cover_fetch rows were ever made: the identity's last value."""
+    with psycopg.connect(stack["dsn"]) as conn:
+        (last,) = conn.execute(
+            "SELECT last_value FROM pg_sequences "
+            "WHERE sequencename = pg_get_serial_sequence('cover_fetch', 'id')::regclass::name"
+        ).fetchone()
+    return last or 0
+
+
 def test_blocked_url_goes_through_queue(stack, fetcher, image_host, attach):
     """Scenario: A blocked host is fetched by the queue. No CORS header, so
     the browser can't read it; the fetcher's bytes are saved, and the
-    request row goes."""
+    request row goes. With the fetcher stopped, the page gives up after 30 s
+    and keeps the request; pasting the same URL once the fetcher is back
+    reads that request's answer, so only one row is ever made (D4)."""
     page, manifestation = attach
-    _paste(page, manifestation, f"{image_host['base']}/plain/cover.png")
+    url = f"{image_host['base']}/plain/cover.png"
+    workdir, project = stack["workdir"], stack["project"]
+    made = _requests_made(stack)
+    compose(workdir, project, "stop", "fetcher")
+    try:
+        _paste(page, manifestation, url)
+        message = _row(page, manifestation).locator(".attach .message")
+        expect(message).to_have_text(
+            "取得サービスが応答しません。同じアドレスをもう一度貼り付けると結果を確認します",
+            timeout=40_000,
+        )
+        assert _fetch_rows(stack, manifestation) == 1
+    finally:
+        compose(workdir, project, "up", "-d", "--wait", "fetcher")
+    _paste(page, manifestation, url)
     preview = _row(page, manifestation).locator(".preview")
     expect(preview.locator(".via")).to_have_text("サーバーで取得", timeout=10_000)
+    assert _requests_made(stack) == made + 1
     expect(preview.locator(".info")).to_contain_text("PNG")
     _save_and_check(page, stack, manifestation, "cover.png", "image/png")
 
@@ -676,12 +704,54 @@ def test_amazon_size_code_dropped(attach):
     )
     expect(preview.locator(".info")).to_contain_text("700×1000")
     assert f"{AMAZON_IMAGES}/images/I/81abc.jpg" in seen
+    # Scenario: Same size without the code. Both URLs serve the same image,
+    # so the pasted one is offered, with no note.
+    page.unroute(f"{AMAZON_IMAGES}/**")
+    page.route(
+        f"{AMAZON_IMAGES}/**",
+        lambda route: (
+            seen.append(route.request.url),
+            route.fulfill(
+                body=IMAGE_HOST_FILES["cover.jpg"][0],
+                content_type="image/jpeg",
+                headers=COVER_CORS,
+            ),
+        ),
+    )
+    _paste(page, manifestation, f"{AMAZON_IMAGES}/images/I/82xyz._SL500_.jpg")
+    expect(preview.locator(".info")).to_contain_text("700×1000")
+    expect(preview.locator(".stripped")).to_have_count(0)
+    assert f"{AMAZON_IMAGES}/images/I/82xyz.jpg" in seen
 
 
 def test_saved_cover_reaches_shop(stack, image_host, attach):
     """Scenario: Shown in the shop. Once saved for a wanted volume,
-    shop_copy (what the shop syncs) gives its copy that cover_path."""
+    shop_copy (what the shop syncs) gives its copy that cover_path. The
+    object is already in the bucket (a save whose 書影 call failed, D7), so
+    the upload's "already exists" answer must count as success."""
     page, manifestation = attach
+    body = IMAGE_HOST_FILES["cover.jpg"][0]
+    service = stack["keys"]["SERVICE_ROLE_KEY"]
+    path = f"{manifestation}/{hashlib.sha256(body).hexdigest()}.jpg"
+    requests.post(
+        f"{API}/storage/v1/object/cover_image/{path}",
+        headers={
+            "apikey": service,
+            "Authorization": f"Bearer {service}",
+            "Content-Type": "image/jpeg",
+        },
+        data=body,
+        timeout=20,
+    ).raise_for_status()
+    uploads = []
+    page.on(
+        "response",
+        lambda r: (
+            uploads.append(r.status)
+            if "/storage/v1/object/cover_image/" in r.url and r.request.method == "POST"
+            else None
+        ),
+    )
     _paste(page, manifestation, f"{image_host['base']}/cors/cover.jpg")
     row = _row(page, manifestation)
     expect(row.locator(".preview .via")).to_have_text("ブラウザで取得")
@@ -694,3 +764,5 @@ def test_saved_cover_reaches_shop(stack, image_host, attach):
             (manifestation,),
         ).fetchall()
     assert paths == [("want", f"{manifestation}/{sha}.jpg")]
+    # The upload was refused as a duplicate, and the save went on.
+    assert uploads and uploads[0] >= 400, uploads

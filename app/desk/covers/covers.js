@@ -258,8 +258,11 @@ const POLL_MS = 500;
 const POLL_LIMIT_MS = 30000;
 const FORMAT = { "image/jpeg": "JPEG", "image/png": "PNG", "image/webp": "WebP" };
 
-// Each row's attach in progress, by 体現形 id: {token, fetchIds, chosen}. A
-// new paste on the row replaces it (its token no longer matches).
+// Each row's attach in progress, by 体現形 id: {token, requests, chosen},
+// `requests` mapping each URL sent to the queue to its cover_fetch id. A new
+// paste on the row replaces it (its token no longer matches); the same URL
+// again takes over its request (D4: a request the fetcher was slow to answer
+// is kept, and pasting the URL again looks at it).
 const attaching = new Map();
 
 // The row's message line: a label key (and its params), or nothing.
@@ -307,39 +310,58 @@ async function browserBytes(url) {
   return new Uint8Array(await response.arrayBuffer());
 }
 
-// The queue's try (D4): inserts the request, polls its state every 500 ms
-// for up to 30 s, then reads the bytes once. `job.fetchIds` gets the
+// The fetcher's refusal, in words: an HTTP error with its status when it
+// has one.
+function queueRefusal(row) {
+  if (row.refusal === "not_found" && row.http_status == null) {
+    return new Refusal("refusal.not_found_bare");
+  }
+  return new Refusal(`refusal.${row.refusal}`, { status: row.http_status });
+}
+
+// The queue's try (D4): the job's request for this URL if it has one (the
+// same URL pasted again), else a new one; then its state, polled every 500 ms
+// for up to 30 s, and the bytes, read once. `job.requests` holds the
 // request's id, so saving or cancelling deletes it; on no answer the request
 // is kept. Throws a Refusal for the fetcher's refusal or no answer.
 async function queueBytes(id, url, job) {
-  const { data, error } = await db
-    .from("cover_fetch")
-    .insert({ 体現形_id: id, url })
-    .select("id")
-    .single();
-  if (error) throw new Refusal("refusal.network");
-  job.fetchIds.push(data.id);
+  const current = () => job.token === attaching.get(id)?.token;
+  let requestId = job.requests.get(url);
+  if (requestId == null) {
+    const { data, error } = await db
+      .from("cover_fetch")
+      .insert({ 体現形_id: id, url })
+      .select("id")
+      .single();
+    if (error) throw new Refusal("refusal.network");
+    if (!current()) {
+      // Replaced while inserting: no job will ever delete it.
+      await db.from("cover_fetch").delete().eq("id", data.id);
+      throw new Refusal(null);
+    }
+    requestId = data.id;
+    job.requests.set(url, requestId);
+  }
   const until = Date.now() + POLL_LIMIT_MS;
   for (;;) {
-    if (job.token !== attaching.get(id)?.token) throw new Refusal(null);
+    if (!current()) throw new Refusal(null);
     const { data: row } = await db
       .from("cover_fetch")
       .select("state,refusal,http_status")
-      .eq("id", data.id)
+      .eq("id", requestId)
       .maybeSingle();
-    if (row?.state === "refused") {
-      throw new Refusal(`refusal.${row.refusal}`, { status: row.http_status ?? "" });
-    }
+    if (row?.state === "refused") throw queueRefusal(row);
     if (row?.state === "done") break;
     if (Date.now() >= until) throw new Refusal("noAnswer");
     await sleep(POLL_MS);
   }
+  if (!current()) throw new Refusal(null);
   // Read once, as PostgREST's hex JSON: v14 refuses application/octet-stream
   // for a table's bytea column (PGRST107), which D4 assumed it would send raw.
   const { data: answer, error: readError } = await db
     .from("cover_fetch")
     .select("bytes")
-    .eq("id", data.id)
+    .eq("id", requestId)
     .single();
   const bytes = readError ? null : bytesFromHex(answer?.bytes);
   if (!bytes) throw new Refusal("refusal.network");
@@ -412,9 +434,10 @@ function clearPreview(li) {
 
 // Deletes the job's cover_fetch rows; a failure leaves them to the fetcher's
 // one-day clean-up.
-async function dropRequests(job) {
-  if (job.fetchIds.length === 0) return;
-  await db.from("cover_fetch").delete().in("id", job.fetchIds);
+async function dropRequests(requests) {
+  const ids = [...requests.values()];
+  if (ids.length === 0) return;
+  await db.from("cover_fetch").delete().in("id", ids);
 }
 
 // Fetches and checks a URL for the row, and shows the preview or why not.
@@ -422,14 +445,19 @@ async function dropRequests(job) {
 // and the larger is offered; a tie offers the pasted one (D6).
 async function attachUrl(li, url) {
   const id = Number(li.dataset.manifestationId);
-  const before = attaching.get(id);
-  if (before) dropRequests(before);
-  const job = { token: Symbol(id), fetchIds: [], chosen: null };
+  const bare = withoutSizeCode(url);
+  // The earlier job's requests for these URLs carry over; the rest go.
+  const kept = new Map();
+  const before = attaching.get(id)?.requests ?? new Map();
+  for (const [sent, requestId] of before) {
+    if (sent === url || sent === bare) kept.set(sent, requestId);
+  }
+  dropRequests(new Map([...before].filter(([sent]) => !kept.has(sent))));
+  const job = { token: Symbol(id), requests: kept, chosen: null };
   attaching.set(id, job);
   const current = () => attaching.get(id)?.token === job.token;
   clearPreview(li);
   say(li, "fetching");
-  const bare = withoutSizeCode(url);
   const tries = [fetched(id, url, job), bare ? fetched(id, bare, job) : null];
   const [pasted, plain] = await Promise.allSettled(tries.filter(Boolean));
   if (!current()) return;
@@ -469,9 +497,10 @@ async function saveCover(li) {
     const { error: uploadError } = await db.storage
       .from("cover_image")
       .upload(path, new Blob([bytes], { type: mime }), { contentType: mime, upsert: false });
-    const exists =
-      uploadError &&
-      (String(uploadError.statusCode) === "409" || /exist|duplicate/i.test(uploadError.message));
+    // Storage's duplicate, seen live on the stack (2026-12-22): a
+    // StorageApiError with status 400, statusCode "409" and the message "The
+    // resource already exists".
+    const exists = uploadError && String(uploadError.statusCode) === "409";
     if (uploadError && !exists) throw uploadError;
     const { error } = await db.rpc("attach_main_cover", {
       体現形_id: id,
@@ -479,13 +508,15 @@ async function saveCover(li) {
       image_mime: mime,
     });
     if (error) throw error;
-  } catch {
-    say(li, "saveFailed");
+  } catch (error) {
+    console.error("cover save failed", error);
+    const detail = error?.message || error?.code;
+    say(li, detail ? "saveFailedWith" : "saveFailed", detail ? { detail } : null);
     for (const button of li.querySelectorAll(".preview button")) button.disabled = false;
     return;
   }
   attaching.delete(id);
-  await dropRequests(job);
+  await dropRequests(job.requests);
   clearPreview(li);
   rows = rows.filter((row) => row["体現形_id"] !== id);
   const section = li.closest("section");
@@ -499,7 +530,7 @@ function cancelCover(li) {
   const id = Number(li.dataset.manifestationId);
   const job = attaching.get(id);
   attaching.delete(id);
-  if (job) dropRequests(job);
+  if (job) dropRequests(job.requests);
   clearPreview(li);
   say(li, null);
 }
@@ -514,7 +545,8 @@ $("#list").addEventListener("paste", (event) => {
   const text = data?.getData("text/uri-list") || data?.getData("text/plain") || "";
   event.preventDefault();
   if (!text.trim()) {
-    if (data?.files?.length || data?.types?.includes("Files")) say(li, "copyAddress");
+    const files = data?.files?.length || data?.types?.includes("Files");
+    say(li, files ? "copyAddress" : "nothingPasted");
     return;
   }
   const url = urlFromPaste(text);
