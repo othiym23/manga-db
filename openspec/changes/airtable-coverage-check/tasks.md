@@ -26,7 +26,7 @@ One item per task in `plan.md`.
 
 - [x] 3.1 `withdraw`'s `in_scope` and `link-removed`, `LINK_TABLES`, and the
       pen-name, membership and publisher-edge calls (plan Task 6)
-- [ ] 3.2 Relations, credits and series memberships; #129 (plan Task 7)
+- [x] 3.2 Relations, credits and series memberships; #129 (plan Task 7)
 
 ## 4. Cutover
 

@@ -15,7 +15,7 @@ from typing import Any
 import psycopg
 
 import works
-from ledger import Desired, apply
+from ledger import Desired, apply, withdraw
 from report import Kind, Report
 
 TARGET = "著作間の関連"
@@ -202,9 +202,24 @@ def load(
     relations: list[Relation],
     work_ids: Mapping[str, int],
     report: Report,
-) -> set[tuple[str, str, str]]:
-    """Write the relations; returns (target table, 作品 id, part) of each one
-    applied, for works.report_no_longer_produced."""
-    desired = _owner_wins(conn, rows(relations, work_ids, report), report)
+) -> None:
+    """Write the relations.
+
+    A relation of a 作品 that loaded and no longer gives it is withdrawn first
+    (deleted and reported, D8). Still desired are the planned rows before
+    _owner_wins, so a relation lost to another row is never withdrawn; a 作品
+    whose link was skipped, unresolved or lost (report.flagged) keeps its row."""
+    planned = rows(relations, work_ids, report)
+    flagged = report.flagged(works.SOURCE, TARGET)
+    withdraw(
+        conn,
+        works.SOURCE,
+        TARGET,
+        lambda record, part: (
+            (works.SOURCE, record) in report.loaded and record not in flagged
+        ),
+        {(d.source_record, d.part) for d in planned},
+        report,
+    )
+    desired = _owner_wins(conn, planned, report)
     apply(conn, desired, report)
-    return {(TARGET, d.source_record, d.part) for d in desired}

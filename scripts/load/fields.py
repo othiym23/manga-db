@@ -164,7 +164,7 @@ KEPT = "not loaded: #478"
 ELSEWHERE = "tracked elsewhere (owner, airtable-coverage-check Gate 3)"
 DIGITAL = "link to 電子単行本, an excluded table (digital volumes: loader is #451)"
 SERIALIZATION = "link to 掲載, an excluded table (serializations: #19)"
-NOTES_QUESTION = "not loaded yet: no loader reads it (owner question, airtable-coverage-check Task 5)"
+NOTES = "not loaded: #485"
 
 # Fields no loader reads, by table: field -> why.
 IGNORED: dict[str, dict[str, str]] = {
@@ -233,13 +233,13 @@ IGNORED: dict[str, dict[str, str]] = {
         "レーベルロゴ": COMPUTED,
         "created": TIMESTAMP,
         "last modified": TIMESTAMP,
-        "notes": NOTES_QUESTION,
+        "notes": NOTES,
     },
     "書籍": {
         "purchases": INVERSE,
         "Created": TIMESTAMP,
         "Last Modified": TIMESTAMP,
-        "notes": NOTES_QUESTION,
+        "notes": NOTES,
     },
     "雑誌": {
         "号": INVERSE,

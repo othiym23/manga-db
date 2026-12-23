@@ -51,7 +51,7 @@ Ledger parts: 著作 "" (or "novel:<title>"); 表現形 the language, "ja" or "e
 with "<original 作品 id>:" for a joining edition's run ("ja:単行本",
 "recX:ja:新装版", "novel:<title>:文庫版"). So a run never moves between 表現形
 (the ledger never rewrites primary keys; 巻 references edition_run): a changed
-edition or a newly found original yields a new run. Ledger rows of a present
+edition or a newly found original yields a new run. Ledger rows of a loaded
 作品 that the current plan no longer produces (an edition that now joins its
 original, a renamed novel, a dropped English 表現形, a run of another edition
 type) are reported as GONE and kept, with any 巻 under them.
@@ -808,18 +808,16 @@ def _wanted(p: WorkPlan) -> set[tuple[str, str, str]]:
 
 
 def report_no_longer_produced(
-    conn: psycopg.Connection,
-    p: WorkPlan,
-    present: set[str],
-    report: Report,
-    relation_refs: set[tuple[str, str, str]] = frozenset(),
+    conn: psycopg.Connection, p: WorkPlan, report: Report
 ) -> None:
-    """GONE for ledger rows of present 作品 that this plan no longer produces
-    (an edition that now joins its original, a renamed novel, a dropped
-    English 表現形, a dropped relation link). The rows stay in Postgres.
+    """GONE for ledger rows of 作品 this run loaded that this plan no longer
+    produces (an edition that now joins its original, a renamed novel, a
+    dropped English 表現形). The rows stay in Postgres.
 
-    relation_refs: what relations.load applied; _wanted(p) can't see them."""
-    wanted = _wanted(p) | relation_refs
+    A record that did not load (skipped, unresolved) is reported by its own
+    item, not as GONE (#129). Link tables are left out: a dropped relation was
+    withdrawn by relations.load (airtable-coverage-check D8)."""
+    wanted = _wanted(p)
     rows = conn.execute(
         "SELECT target_table, source_record, part, target_key "
         "FROM ingest.load_source WHERE source_table = %s "
@@ -827,7 +825,11 @@ def report_no_longer_produced(
         (SOURCE,),
     ).fetchall()
     for table, record, part, key in rows:
-        if record in present and (table, record, part) not in wanted:
+        if (
+            (SOURCE, record) in report.loaded
+            and table not in ledger.LINK_TABLES
+            and (table, record, part) not in wanted
+        ):
             what = table + (f" part {part}" if part else "")
             report.add(
                 Kind.GONE,
@@ -866,15 +868,14 @@ def load(
     expression_ids = {by_ref[(r[1], r[3])]: key["id"] for r, key in keys.items()}
     ledger.apply(conn, run_rows(p, expression_ids), report)
     ledger.apply(conn, source_rows(p, expression_ids), report)
-    relation_refs = relations.load(
+    relations.load(
         conn,
         relations.plan(all_records[SOURCE], p, relations.vocabulary(conn), report),
         work_ids,
         report,
     )
-    present = {r["id"] for r in all_records[SOURCE]}
-    ledger.report_gone(conn, SOURCE, present, report)
-    report_no_longer_produced(conn, p, present, report, relation_refs)
+    ledger.report_gone(conn, SOURCE, {r["id"] for r in all_records[SOURCE]}, report)
+    report_no_longer_produced(conn, p, report)
     return p
 
 

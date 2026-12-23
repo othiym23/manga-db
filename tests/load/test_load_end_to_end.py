@@ -223,6 +223,23 @@ def test_end_to_end_rerun_is_noop(cli, monkeypatch, tmp_path, migrated_db):
         == modified
     )
 
+    # A credit removed in Airtable is removed and reported, not kept as gone
+    # (airtable-coverage-check D8).
+    illustrator = """
+        SELECT count(*) FROM "関連" AS c JOIN "個人" AS p ON p.id = c."個人_id"
+        WHERE p."優先名称" = '山田太郎' AND c."関連指示子" = '挿絵者'
+    """
+    assert rows(migrated_db, illustrator) == [(1,)]
+    book = all_records["書籍"][0]
+    del book["fields"]["挿絵画家"]
+    assert cli.main(["load", "--no-images"]) == 0
+    assert rows(migrated_db, illustrator) == [(0,)]
+    removed = report_rows(tmp_path)
+    assert [r["source_record"] for r in removed if r["kind"] == "link-removed"] == [
+        book["id"]
+    ]
+    assert [r for r in removed if r["kind"] == "gone"] == []
+
     # A record loaded only by an earlier run is unaccounted, though the ledger
     # holds it.
     monkeypatch.setitem(cli.STEPS, "出版社", lambda c, r, rep: None)
@@ -262,6 +279,16 @@ def test_merge_fails_run(cli, monkeypatch, tmp_path, migrated_db):
     ) == [(0,)]
     # the rest of the run still loaded
     assert rows(migrated_db, 'SELECT count(*) FROM "個別資料"') == [(8,)]
+    # A record that stops loading on a re-run (V2 and V4 now merge with V8) is
+    # reported merged, not gone (#129).
+    hoseki = all_records["作品"][0]
+    all_records["紙単行本"].append(manga("V8", hoseki, 13, "宝石の国１３（再）"))
+    assert cli.main(["load", "--no-images"]) == 1
+    second = report_rows(tmp_path)
+    merged = {r["source_record"] for r in second if r["kind"] == "merged"}
+    assert {rec("V2")["id"], rec("V4")["id"]} <= merged
+    gone = {r["source_record"] for r in second if r["kind"] == "gone"}
+    assert not gone & {rec("V2")["id"], rec("V4")["id"]}
 
 
 def test_volume_zero_fails_the_run(cli, monkeypatch, tmp_path, migrated_db):

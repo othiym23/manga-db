@@ -60,7 +60,7 @@ meet.
 import json
 import re
 import unicodedata
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import Any, NamedTuple
@@ -911,14 +911,15 @@ def _copy_numbers(
 def report_no_longer_produced(
     conn: psycopg.Connection,
     source_table: str,
-    present: set[str],
     produced: "Produced",
     report: Report,
 ) -> None:
-    """GONE for ledger rows of present records that this run did not produce
-    (a credit whose role changed, a volume moved to another 体現形). The rows
-    stay in Postgres; compare works.report_no_longer_produced. Rows blocked
-    by a row above them (already reported) are not listed again."""
+    """GONE for ledger rows of records this run loaded that it did not produce
+    (a volume moved to another 体現形). The rows stay in Postgres; compare
+    works.report_no_longer_produced. Rows blocked by a row above them (already
+    reported) are not listed again, nor are the rows of a record that did not
+    load (#129). Link tables are left out: load withdrew their dropped rows
+    (airtable-coverage-check D8)."""
     rows = conn.execute(
         "SELECT source_record, target_table, part, target_key "
         "FROM ingest.load_source WHERE source_table = %s "
@@ -927,7 +928,8 @@ def report_no_longer_produced(
     ).fetchall()
     for record, table, part, key in rows:
         if (
-            record in present
+            (source_table, record) in report.loaded
+            and table not in ledger.LINK_TABLES
             and (source_table, record, table, part) not in produced.wanted
             and (source_table, record, table) not in produced.blocked
         ):
@@ -1347,7 +1349,7 @@ def _credit_rows(
     manifestations: (source table, record id) of an edition's primary ->
     体現形.id, for the editions whose 体現形 was written. A 体現形 credit of
     any other edition gets no row and no report line: the block above it was
-    reported, and CREDIT is in _BELOW_PLACE, so it is not reported GONE."""
+    reported, and CREDIT is in _BELOW_PLACE, so it is not withdrawn."""
     rows = []
     for c in credits:
         manifestation = None
@@ -1387,6 +1389,41 @@ def _credit_rows(
             for table, record in c.sources or ((c.source_table, c.record_id),)
         ]
     return _by_record(rows)
+
+
+def _withdraw_links(
+    conn: psycopg.Connection,
+    table: str,
+    desired: Sequence[Desired],
+    blocked: set[tuple[str, str, str]],
+    report: Report,
+    part_loads: Callable[[str], bool] = lambda part: True,
+) -> None:
+    """Withdraw the table's links (体現形_シリーズ, 関連) that copies loaded in
+    this run no longer give: deleted and reported LINK_REMOVED (D8, #61).
+
+    A link stays when its copy did not load, a row above it was blocked, the
+    copy has a failing item on the table (an UNRESOLVED credit), or the record
+    its part names (a credit's 著者: part_loads) did not load."""
+    for source_table in (MANGA, BOOK):
+        flagged = report.flagged(source_table, table)
+        ledger.withdraw(
+            conn,
+            source_table,
+            table,
+            lambda record, part, source_table=source_table, flagged=flagged: (
+                (source_table, record) in report.loaded
+                and (source_table, record, table) not in blocked
+                and record not in flagged
+                and part_loads(part)
+            ),
+            {
+                (d.source_record, d.part)
+                for d in desired
+                if d.source_table == source_table
+            },
+            report,
+        )
 
 
 def load(
@@ -1537,9 +1574,18 @@ def load(
     }
     credit_rows = _credit_rows(credits, ids, manifestations, report)
     stages = [runs_wanted, volume_rows, manifestation_rows, members, items]
+    _withdraw_links(conn, SERIES_MEMBER, members, blocked, report)
     ledger.apply(conn, _by_record(members), report)
     conn.execute(f"SET CONSTRAINTS {_SERIES_CHECKS} IMMEDIATE")
     ledger.apply(conn, _by_record(items), report)
+    _withdraw_links(
+        conn,
+        CREDIT,
+        credit_rows,
+        blocked,
+        report,
+        lambda part: part.rsplit(":", 1)[0] in ids.people,
+    )
     ledger.apply(conn, credit_rows, report)
     if images is None:
         for e in editions:
@@ -1587,4 +1633,4 @@ def step(
     for table in (MANGA, BOOK):
         present = {r["id"] for r in all_records[table]}
         ledger.report_gone(conn, table, present, report)
-        report_no_longer_produced(conn, table, present, produced, report)
+        report_no_longer_produced(conn, table, produced, report)

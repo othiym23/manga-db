@@ -788,19 +788,16 @@ def test_deleting_copy_one_keeps_copy_two(migrated_db):
         assert rows(migrated_db, COPIES) == [(v1["id"], 1), (v2["id"], 2)]
 
 
-def test_role_change_reports_the_old_credit(migrated_db):
+def test_role_change_removes_the_old_credit(migrated_db):
     w = work("W1", "B")
     run(migrated_db, records([w], [], [book("B1", w, "B", 1, 挿絵画家=[SUZUKI["id"]])]))
     changed = book("B1", w, "B", 1, 作家=[SATO["id"], SUZUKI["id"]])
     report = run(migrated_db, records([w], [], [changed]))
-    gone = kinds(report, Kind.GONE)
-    assert [(i.source_record, i.detail) for i in gone] == [
-        (
-            changed["id"],
-            f"no longer produced: 関連 part {SUZUKI['id']}:挿絵者; kept in Postgres",
-        )
-    ]
-    assert len(rows(migrated_db, CREDIT_QUERY)) == 3  # the old credit is kept
+    assert not kinds(report, Kind.GONE)
+    removed = kinds(report, Kind.LINK_REMOVED)
+    assert [i.source_record for i in removed] == [changed["id"]]
+    assert removed[0].target.startswith("関連 ")
+    assert len(rows(migrated_db, CREDIT_QUERY)) == 2  # the old credit is gone
 
 
 def test_volume_title_drops_the_edition_marker(migrated_db):

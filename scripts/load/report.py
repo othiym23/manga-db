@@ -158,6 +158,21 @@ class Report:
             Item(kind, source_table, source_record, target, detail, candidates)
         )
 
+    def flagged(self, source_table: str, target_table: str) -> set[str]:
+        """Records of source_table with a FAILING or RELATION_KEPT item on
+        target_table (its target is the table, or starts with it and a space):
+        withdraw leaves their links alone (airtable-coverage-check D8)."""
+        return {
+            item.source_record
+            for item in self.items
+            if item.source_table == source_table
+            and (item.kind in FAILING or item.kind is Kind.RELATION_KEPT)
+            and (
+                item.target == target_table
+                or item.target.startswith(target_table + " ")
+            )
+        }
+
     def counts(self) -> dict[Kind, int]:
         return dict(Counter(item.kind for item in self.items))
 
