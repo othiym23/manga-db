@@ -181,8 +181,7 @@ def _race(container, setup, first=SERIES_INSERT, second=PUBLISHER_MOVE):
     )
     session1 = _session(container, "race-s1")
     session1.stdin.write(
-        script + first + f"SELECT pg_advisory_lock_shared({BARRIER});\n"
-        "COMMIT;\n"
+        script + first + f"SELECT pg_advisory_lock_shared({BARRIER});\nCOMMIT;\n"
     )
     session1.stdin.close()
     _wait_until(
@@ -238,7 +237,7 @@ def test_conflicting_concurrent_writes_at_the_default_isolation_level(container)
 AS_OWNER = (
     "SET ROLE authenticated;\n"
     "SELECT set_config('request.jwt.claims', "
-    "'{\"role\":\"authenticated\",\"aal\":\"aal2\"}', false);\n"
+    '\'{"role":"authenticated","aal":"aal2"}\', false);\n'
 )
 ENTRY_FIXTURES = """
 INSERT INTO サークル (id, 優先名称, 優先名称の読み, 典拠形アクセス・ポイント)

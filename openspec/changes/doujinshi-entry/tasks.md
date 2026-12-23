@@ -5,12 +5,12 @@ two (8–11) starts from `main` after it.
 
 ## Part one: the entry, its copy, and 「購入済みにする」
 
-- [ ] 1.1 The `doujinshi_entry` origin, the tables `doujinshi_entry` and
+- [x] 1.1 The `doujinshi_entry` origin, the tables `doujinshi_entry` and
       `doujinshi_entry_circle`, `check_origin` and `item_provenance`, with pgTAP
       440 and `manga.sql` (plan Task 1)
-- [ ] 1.2 `record_doujinshi`, its grants, the rest of 440, and the two-session
+- [x] 1.2 `record_doujinshi`, its grants, the rest of 440, and the two-session
       race test (plan Task 2)
-- [ ] 1.3 `entry.js`'s rules and the snapshot sources `成人指定`, `即売会` and
+- [x] 1.3 `entry.js`'s rules and the snapshot sources `成人指定`, `即売会` and
       `即売会_回次`, with bun tests (plan Task 3)
 - [ ] 1.4 The entry form and its queued write, with the stack tests (plan
       Task 4)
