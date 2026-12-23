@@ -91,8 +91,7 @@ const range = [
   c.volumeRange([{ 巻次: "25.10" }, { 巻次: "25.2" }]),
 ];
 
-const today = new Date(2026, 11, 22);
-const label = (d) => [c.releaseLabel(d, today, "ja"), c.releaseLabel(d, today, "en")];
+const label = (d) => [c.releaseLabel(d, "ja"), c.releaseLabel(d, "en")];
 const release = {
   next: label("2027-01-17"),
   later: label("2028-03-01"),
@@ -182,7 +181,8 @@ def test_volume_range_natural(answers):
 
 def test_release_label(answers):
     r = answers["release"]
-    assert r["next"] == ["1月17日", "Jan 17"]
+    # Always with the year (ipad-triage-split, Gate 4 answer).
+    assert r["next"] == ["2027年1月17日", "Jan 17, 2027"]
     assert r["later"] == ["2028年3月1日", "Mar 1, 2028"]
     assert r["past"] == ["2025年12月1日", "Dec 1, 2025"]
     assert r["none"] == [None, None]

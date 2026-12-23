@@ -26,9 +26,9 @@ proposal takes the boards' structure, not their sizes:
 - **The list pane, on the left, about a third of the width:** the header (☰,
   the view's name and its count) over the list. The list keeps the grouping
   headings (出版社, then シリーズ), and each candidate is a compact row: a small
-  cover, the title with its 巻次, the short release date and the mark. A row has
-  no buttons. A folded work is one row with its 巻次 range and count, and opens
-  in place to its volumes' rows. The chosen row is marked.
+  cover, the title with its 巻次, the release date with its year and the mark. A
+  row has no buttons. A folded work is one row with its 巻次 range and count,
+  and opens in place to its volumes' rows. The chosen row is marked.
 - **The detail pane, on the right:** the chosen candidate with a large cover,
   every field (title and 巻次, シリーズ · 出版社, release date, ISBN) and the
   mark. The four actions sit in a bar at its foot: 買いたい filled, then 後で,

@@ -584,6 +584,16 @@ Design agreed:
 4. After linking a name or withdrawing a kept add, the choice moves to the next
    item at once.
 
+## Gate 4 answers (owner, 2026-12-23)
+
+On the iPad after the deploy, the owner asked for the release date to carry its
+year in both the list and the detail pane. `releaseLabel` (candidates.js) now
+always gives it, 「2027年1月17日」 or "Jan 17, 2027", and drops its `today`
+argument. That replaces the rule from 新刊's first design (a year only when the
+date is neither this year nor next), so one-column cards on the phone show the
+year too: one function serves all three, and a date without its year reads
+ambiguously around the new year.
+
 ## Questions for the owner (asked at Gate 2)
 
 Only these change what gets built. The first two are where the updated boards

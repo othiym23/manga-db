@@ -11,9 +11,11 @@ sections, their headings, the 出版社 › シリーズ groups, the folds and t
 「並べ替え」 menu, as requirements "新刊 shows its kinds apart" to "Yuri
 candidates can come first" say. In it each candidate SHALL be a compact row
 showing its cover, its title with its 巻次, its edition when it is not 単行本,
-its short release date, or 「発売日未定」 when it has none, and its mark, with
-no action buttons (Gate 2 answer 2). A folded work SHALL open in place to its
-candidates' rows. A tap on a candidate's row SHALL choose it, and the chosen row
+its release date with its year, or 「発売日未定」 when it has none, and its
+mark, with no action buttons (Gate 2 answer 2). A folded work SHALL open in
+place to its candidates' rows. A release date SHALL carry its year
+wherever 新刊 shows it: in a row, in the detail pane and on a card in one column
+(Gate 4 answer). A tap on a candidate's row SHALL choose it, and the chosen row
 SHALL be marked. While the window is narrower, 新刊 SHALL be shown as one column
 of cards, each with its actions, as it is without this requirement. The change
 between the two SHALL follow the window's width as it changes, and SHALL keep
@@ -30,9 +32,8 @@ the same item SHALL be chosen.
 #### Scenario: A row's edition and missing date
 
 - **WHEN** 新刊 is shown 1180 px wide with a 新装版 candidate released on
-  1月24日
-  and a 単行本 candidate with no release date
-- **THEN** the first row reads 「新装版 · 1月24日」, and the second reads
+  2027年1月24日 and a 単行本 candidate with no release date
+- **THEN** the first row reads 「新装版 · 2027年1月24日」, and the second reads
   「発売日未定」 with no edition
 
 #### Scenario: An iPad held portrait
@@ -66,9 +67,9 @@ the same item SHALL be chosen.
 
 In the split (requirement "新刊 splits on a wide window"), the detail pane SHALL
 show the chosen candidate: a large cover, its title with its 巻次, its edition
-when it is not 単行本, its release date, its 出版社 and シリーズ, its ISBN and
-its mark, with its four actions together at the pane's foot in the card's
-order, 買いたい,
+when it is not 単行本, its release date with its year, its 出版社 and シリーズ,
+its ISBN and its mark, with its four actions together at the pane's foot in the
+card's order, 買いたい,
 後で, 調べる and 見送り, 買いたい the main one (Gate 2 answer 1). The actions
 SHALL behave as a card's do (requirement "A candidate can be kept or
 dismissed"): 見送り SHALL ask first, each decision SHALL be queued in the

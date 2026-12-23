@@ -41,6 +41,10 @@ Size: about 5.5 hours. No schema change, no NDL request.
 - [x] 3.2 Deploy note (`deploy:sync` only, no README section) and the Gate 4
       checklist on the owner's iPad (plan Task 8)
 
+- [x] 3.3 Gate 4 answer: a release date carries its year in the rows, the pane
+      and one-column cards: `test_release_label`, `test_triage_split_layout` and
+      `test_triage_groups_and_folds`
+
 ## Scenario → test map
 
 | Scenario                              | Test                                                                   | Task |

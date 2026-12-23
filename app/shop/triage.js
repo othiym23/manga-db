@@ -114,7 +114,7 @@ export function relabelCandidates() {
     el.textContent = editionLabel(el.dataset.edition);
   }
   for (const el of view.querySelectorAll("[data-release]")) {
-    el.textContent = releaseLabel(el.dataset.release, new Date(), currentLang());
+    el.textContent = releaseLabel(el.dataset.release, currentLang());
   }
   for (const fold of view.querySelectorAll("details.fold")) summarize(fold);
   renderStatus();
@@ -525,7 +525,7 @@ function fillFields(card, row) {
       el.textContent = editionLabel(value);
     } else if (field === "release_date") {
       el.dataset.release = value;
-      el.textContent = releaseLabel(value, new Date(), currentLang());
+      el.textContent = releaseLabel(value, currentLang());
     } else {
       el.textContent = value;
     }
