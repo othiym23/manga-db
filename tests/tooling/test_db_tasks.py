@@ -524,7 +524,14 @@ def test_anon_check_names_column_grant(tmp_path):
 def test_no_password_in_migrations():
     # Spec platform/api-access, "No password in migrations": passwords are set
     # on euterpe, never in the repository.
-    pattern = re.compile(r"PASSWORD\s+'|ENCRYPTED\s+PASSWORD", re.IGNORECASE)
+    # A string constant after PASSWORD: '…', E'…', U&'…' or $tag$…$tag$.
+    pattern = re.compile(
+        r"PASSWORD\s+(?:(?:E|U&)?'|\$\w*\$)|ENCRYPTED\s+PASSWORD", re.IGNORECASE
+    )
+    # Every way PostgreSQL writes a string constant, not only '…' (#113).
+    for literal in ("'pw'", "E'pw'", "U&'pw'", "$$pw$$", "$pw$pw$pw$"):
+        assert pattern.search(f"ALTER ROLE r PASSWORD {literal}"), literal
+    assert not pattern.search("ALTER ROLE r PASSWORD NULL")
     offenders = [
         p.name
         for p in sorted(MIGRATIONS.glob("*.sql"))
