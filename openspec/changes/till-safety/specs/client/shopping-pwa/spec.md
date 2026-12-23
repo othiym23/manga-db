@@ -71,7 +71,11 @@ the board was last shown while a receipt was being entered there: the board kept
 on the device (The 会計 board is kept across a reload) holds a line, or a field
 of the receipt that the owner has set other than the store and the plan.
 Otherwise it SHALL open on 買い物リスト. Opening `/shop/#triage` SHALL show
-新刊, whatever was last shown.
+新刊, whatever was last shown. The choice SHALL be remembered as a view is
+shown, not after the device's other writes, so an app closed straight after a
+view is chosen still follows that choice at the next launch: 新刊 if it was
+新刊, the 会計 board if it was the board while a receipt was being entered, and
+買い物リスト for any other view (owner, 2026-12-22).
 
 #### Scenario: The iPad reopens on 新刊
 
@@ -94,3 +98,10 @@ Otherwise it SHALL open on 買い物リスト. Opening `/shop/#triage` SHALL sho
 - **WHEN** the 会計 board was last shown with no line on it and nothing of a
   receipt typed, and the app is opened at `/shop/`
 - **THEN** 買い物リスト is shown
+
+#### Scenario: Closed straight after choosing a view
+
+- **WHEN** 新刊 is shown, the owner chooses the 会計 board, with no receipt
+  being entered there, while the app is still writing other data on the device,
+  and closes the app at once
+- **THEN** at the next launch 買い物リスト is shown

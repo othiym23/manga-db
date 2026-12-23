@@ -115,10 +115,13 @@ page.
 
 ### D5. The app reopens on 会計 while a receipt is being entered
 
-`showPanel` remembers the view in the `prefs` record `view` as `triage`,
-`checkout` or `list` (every other view is `list`, as before). At launch, `boot`
-opens 新刊 for `triage`, as before. For `checkout` it opens the 会計 board only
-if a receipt is being entered there, and the list otherwise.
+`showPanel` remembers the view in `localStorage` (key `shop.view`, where
+triage-robustness D4 moved it from the `prefs` row) as `triage`, `checkout` or
+`list` (every other view is `list`, as before). It is written as the view is
+shown, so it never waits behind the device's IndexedDB writes. At launch, `boot`
+reads it with `rememberedView()` and opens 新刊 for `triage`, as before. For
+`checkout` it opens the 会計 board only if a receipt is being entered there, and
+the list otherwise.
 
 A receipt is **being entered** when the kept `board` record (D2) holds a line,
 or a board-wide field of the receipt that the owner set other than the store and
@@ -155,6 +158,7 @@ they need.
 | The address names 新刊                             | `test_triage_reopen_rule` (unchanged)                                                         |
 | The app reopens on 会計 while a receipt is entered | `test_board_kept_across_reload` (the board is shown after the reload, with no menu tap)       |
 | Otherwise the app opens on the shopping list       | `test_triage_reopen_rule` (an empty board), `test_board_kept_across_reload` (after recording) |
+| Closed straight after choosing a view              | `test_triage_reopen_rule` (triage-robustness's; an empty board)                               |
 
 The red checks for D1 switch off only the `input` guard, and then only the
 `pointerdown` guard. For D3, the red check switches off only the restore. For

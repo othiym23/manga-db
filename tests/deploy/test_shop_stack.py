@@ -652,7 +652,9 @@ RESET_DEVICE = """() => new Promise((resolve, reject) => {
     };
     for (const name of ["outbox", "attention", "cart", "adds"]) t.objectStore(name).clear();
     t.oncomplete = () => { open.result.close(); resolve(); };
-    t.onerror = () => reject(t.error);
+    // Closed on a failure too, so no connection outlives the reset page.
+    t.onerror = () => { open.result.close(); reject(t.error); };
+    t.onabort = () => { open.result.close(); reject(t.error); };
   };
 })"""
 
