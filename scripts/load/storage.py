@@ -75,7 +75,10 @@ def download(
     """The bytes at url and the MIME type the server states for them.
 
     Connection errors, timeouts and 5xx are retried (up to `attempts` tries,
-    sleeping BACKOFF, 2 x BACKOFF, ...); a 4xx is not."""
+    sleeping BACKOFF, 2 x BACKOFF, ...); a 4xx is not. `attempts` must be at
+    least 1: there is no download without a try (issue #153)."""
+    if attempts < 1:
+        raise ValueError(f"attempts must be at least 1, not {attempts}")
     for attempt in range(1, attempts + 1):
         try:
             response = requests.get(url, timeout=TIMEOUT)

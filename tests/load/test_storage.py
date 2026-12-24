@@ -274,6 +274,14 @@ def test_download_gives_up_after_three_attempts(monkeypatch):
     assert len(calls) == 3
 
 
+def test_download_with_no_attempts_is_refused(monkeypatch):
+    # attempts=0 skipped the loop and read an unbound `response` (issue #153).
+    calls = _get(monkeypatch, [FakeResponse(200, JPEG)])
+    with pytest.raises(ValueError, match="attempts"):
+        storage.download("u", attempts=0, sleep=lambda s: None)
+    assert calls == []
+
+
 def test_download_does_not_retry_4xx(monkeypatch):
     import requests
 

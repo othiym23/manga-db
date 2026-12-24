@@ -4,6 +4,7 @@ import copy as copy_mod
 import csv
 import importlib.util
 import json
+import types
 from pathlib import Path
 
 import dotenv
@@ -102,7 +103,14 @@ def test_credentials_stay_out_of_output(cli, tmp_path, capsys, monkeypatch):
     monkeypatch.setenv("BASE_ID", "appSENTINEL")
     monkeypatch.setenv("STORAGE_URL", "http://127.0.0.1:1/storage/v1")
     monkeypatch.setenv("STORAGE_SERVICE_KEY", "skSENTINEL")
-    monkeypatch.setattr(storage.Uploader, "check_bucket", lambda self, bucket: None)
+    # The real Uploader runs: its bucket check sends the key (issue #153).
+    sent = []
+
+    def bucket_ok(self, url, headers=None, **kw):
+        sent.append(headers)
+        return types.SimpleNamespace(status_code=200)
+
+    monkeypatch.setattr(requests.Session, "get", bucket_ok)
     monkeypatch.setenv(
         "LOAD_DSN", "postgresql://postgres:pwSENTINEL@127.0.0.1:1/postgres"
     )
@@ -114,6 +122,7 @@ def test_credentials_stay_out_of_output(cli, tmp_path, capsys, monkeypatch):
     seen = capsys.readouterr()
     text = seen.out + seen.err
     assert "127.0.0.1:1" in text
+    assert sent and all("skSENTINEL" in h["Authorization"] for h in sent)
     for path in tmp_path.rglob("*"):
         if path.is_file():
             text += path.read_text(encoding="utf-8", errors="replace")
