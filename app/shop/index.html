@@ -510,10 +510,22 @@
                 <span data-i18n="store">小売店</span>
                 <select id="board-store" name="store"></select>
               </label>
-              <label>
-                <span data-i18n="purchasedAt">日時</span>
-                <input name="purchased_at" type="datetime-local" step="1" />
-              </label>
+              <!-- 「日時」 (shop-checkout-polish D2): the time as text in the
+                   app's language, to the minute. The native input lies over
+                   it, transparent and the same size, so a tap lands on the
+                   control and opens its picker; it is the one VoiceOver
+                   reads, labelled 「日時」, and holds the value the board
+                   records (to the second, so two purchases in a minute stay
+                   apart). -->
+              <div class="when">
+                <label for="board-time">
+                  <span data-i18n="purchasedAt">日時</span>
+                </label>
+                <div class="when-box">
+                  <output id="board-when" for="board-time" aria-hidden="true"></output>
+                  <input id="board-time" name="purchased_at" type="datetime-local" />
+                </div>
+              </div>
               <label>
                 <span data-i18n="currency">通貨</span>
                 <select id="board-currency" name="currency" data-touch>
@@ -522,29 +534,31 @@
                 </select>
               </label>
               <!-- The receipt's own number (purchase-transaction-number D3):
-                   optional, never prefilled or remembered, a row of its own
-                   under the time and currency. The number pad (owner answer
-                   4). -->
-              <label class="receipt-number">
-                <span data-i18n="receiptNumber">レシート番号（任意）</span>
-                <input
-                  name="store_transaction_id"
-                  inputmode="numeric"
-                  maxlength="40"
-                  autocomplete="off"
-                />
-              </label>
-              <!-- 「割引プラン」 (discount-plan design D4): one discount
-                   program for the purchase, or none; the store's own by
-                   default. -->
-              <div class="plan">
-                <label>
-                  <span data-i18n="discountPlan">割引プラン</span>
-                  <select id="board-plan" name="plan"></select>
+                   optional, never prefilled or remembered; the number pad
+                   (owner answer 4). It shares a row with the plan under the
+                   time and currency (shop-checkout-polish D1). -->
+              <div class="pair">
+                <label class="receipt-number">
+                  <span data-i18n="receiptNumber">レシート番号（任意）</span>
+                  <input
+                    name="store_transaction_id"
+                    inputmode="numeric"
+                    maxlength="40"
+                    autocomplete="off"
+                  />
                 </label>
-                <button type="button" id="edit-plan" data-i18n="editPlan">
-                  編集
-                </button>
+                <!-- 「割引プラン」 (discount-plan design D4): one discount
+                     program for the purchase, or none; the store's own by
+                     default. -->
+                <div class="plan">
+                  <label>
+                    <span data-i18n="discountPlan">割引プラン</span>
+                    <select id="board-plan" name="plan"></select>
+                  </label>
+                  <button type="button" id="edit-plan" class="unset" data-i18n="editPlan">
+                    編集
+                  </button>
+                </div>
               </div>
               <!-- The plan's member number, so it is told from the receipt's
                    (purchase-transaction-number D6). -->
@@ -558,61 +572,64 @@
             </div>
             <!-- A discount plan's name, rate and stores, saved online in one
                  call (save_discount_program; discount-plan design D5): opened
-                 empty by 「新しいプラン…」, or with the plan by 「編集」. -->
-            <fieldset id="plan-form" hidden>
-              <legend data-i18n="discountPlan">割引プラン</legend>
-              <label>
-                <span data-i18n="planName">プラン名</span>
-                <input name="plan_title" autocomplete="off" />
-              </label>
-              <label>
-                <span data-i18n="planRate">割引率（%・任意）</span>
-                <input name="plan_rate" inputmode="decimal" autocomplete="off" />
-              </label>
-              <!-- The owner's member number for the plan, saved with it
-                   (purchase-transaction-number D6); the number pad. -->
-              <label>
-                <span data-i18n="memberNumber">会員番号（任意）</span>
-                <input
-                  name="plan_member"
-                  inputmode="numeric"
-                  maxlength="40"
-                  autocomplete="off"
-                />
-                <span data-i18n="memberNumberHint">空欄で保存すると削除</span>
-              </label>
-              <!-- The plan's notes (plan-fees D5): always sent, so saved
-                   blank they are removed. -->
-              <label class="notes">
-                <span data-i18n="planNotes">メモ（任意）</span>
-                <textarea name="plan_notes" rows="2"></textarea>
-                <span data-i18n="memberNumberHint">空欄で保存すると削除</span>
-              </label>
-              <!-- Real checkboxes: iOS draws a multiple select as "6 Items"
-                   with round marks (owner, 2026-12-20). -->
-              <details class="stores" id="plan-stores">
-                <summary></summary>
-                <div class="store-list"></div>
-              </details>
-              <!-- The plan's paid periods (plan-fees D5), for a saved plan
-                   only: the status line, 「次の期間を追加」, and the periods
-                   newest first, built by cart.js. -->
-              <section id="plan-fees" hidden>
-                <h3 data-i18n="planFees">会費</h3>
-                <p id="plan-fee-status" hidden></p>
-                <button type="button" id="add-plan-fee" data-i18n="planFeeAdd">
-                  次の期間を追加
+                 empty by 「新しいプラン…」, or with the plan by 「編集」, in a
+                 sheet over the board (shop-checkout-polish D6). -->
+            <dialog id="plan-sheet" aria-labelledby="plan-sheet-title">
+              <fieldset id="plan-form">
+                <legend id="plan-sheet-title" data-i18n="discountPlan">割引プラン</legend>
+                <label>
+                  <span data-i18n="planName">プラン名</span>
+                  <input name="plan_title" autocomplete="off" />
+                </label>
+                <label>
+                  <span data-i18n="planRate">割引率（%・任意）</span>
+                  <input name="plan_rate" inputmode="decimal" autocomplete="off" />
+                </label>
+                <!-- The owner's member number for the plan, saved with it
+                     (purchase-transaction-number D6); the number pad. -->
+                <label>
+                  <span data-i18n="memberNumber">会員番号（任意）</span>
+                  <input
+                    name="plan_member"
+                    inputmode="numeric"
+                    maxlength="40"
+                    autocomplete="off"
+                  />
+                </label>
+                <!-- The plan's notes (plan-fees D5): always sent, so saved
+                     blank they are removed. -->
+                <label class="notes">
+                  <span data-i18n="planNotes">メモ（任意）</span>
+                  <textarea name="plan_notes" rows="2"></textarea>
+                </label>
+                <!-- Real checkboxes: iOS draws a multiple select as "6 Items"
+                     with round marks (owner, 2026-12-20). -->
+                <details class="stores" id="plan-stores">
+                  <summary></summary>
+                  <div class="store-list"></div>
+                </details>
+                <!-- The plan's paid periods (plan-fees D5), for a saved plan
+                     only: the status line, 「次の期間を追加」, and the periods
+                     newest first, built by cart.js. -->
+                <section id="plan-fees" hidden>
+                  <h3 data-i18n="planFees">会費</h3>
+                  <p id="plan-fee-status" hidden></p>
+                  <button type="button" id="add-plan-fee" data-i18n="planFeeAdd">
+                    次の期間を追加
+                  </button>
+                  <ol id="plan-fee-list"></ol>
+                </section>
+                <p id="plan-message" role="status" hidden></p>
+                <!-- Once, for every optional field it applies to (D6). -->
+                <p class="hint" data-i18n="planBlankDeletes">空欄で保存すると削除</p>
+                <button type="button" id="save-plan" data-i18n="savePlan">
+                  保存
                 </button>
-                <ol id="plan-fee-list"></ol>
-              </section>
-              <p id="plan-message" role="status" hidden></p>
-              <button type="button" id="save-plan" data-i18n="savePlan">
-                保存
-              </button>
-              <button type="button" id="cancel-plan" data-i18n="cancel">
-                キャンセル
-              </button>
-            </fieldset>
+                <button type="button" id="cancel-plan" data-i18n="cancel">
+                  キャンセル
+                </button>
+              </fieldset>
+            </dialog>
             <!-- 「新しい店…」 (design D16, receipt-details D9): a store kept
                  on this device until a purchase there creates its 小売店. -->
             <fieldset id="new-store" hidden>
@@ -972,16 +989,19 @@
 
     <!-- A line on the 会計 board (cart.js), one layout for every kind
          (receipt-details design D30): across the row, a copy's or ISBN-only
-         line's cover, title, ISBN and シリーズ新刊 or 新規 (D27), or an
-         uncatalogued line's captioned kind, quantity, item and code; then
-         its price and discount on the row below. -->
+         line's cover, its title, ISBN and シリーズ新刊 or 新規 (D27), and its
+         結合商標 last, as a list card draws them (shop-checkout-polish D4);
+         or an uncatalogued line's captioned kind, quantity, item and code;
+         then its price and discount on the row below. -->
     <template id="board-line">
       <li class="line">
         <div class="body">
-          <p class="title"></p>
-          <p class="isbn"></p>
-          <p class="mark" data-i18n="status.duplicate" hidden>複本</p>
-          <p class="kind" hidden></p>
+          <div class="text">
+            <p class="title"></p>
+            <p class="isbn"></p>
+            <p class="mark" data-i18n="status.duplicate" hidden>複本</p>
+            <p class="kind" hidden></p>
+          </div>
         </div>
         <div class="other">
           <label>

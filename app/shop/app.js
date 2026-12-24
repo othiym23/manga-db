@@ -67,9 +67,12 @@ import {
   NEW_PLAN,
   NEW_STORE,
   openPlanForm,
+  keepSheetFieldShown,
+  pickBoardTime,
   placeBoardLines,
   showPlanFeeStatus,
   showPlanLapsed,
+  showBoardWhen,
   showPlanStores,
   prefillBoard,
   purchaseSummary,
@@ -199,6 +202,7 @@ function relabel() {
   showPlanStores();
   showPlanFeeStatus();
   showPlanLapsed();
+  showBoardWhen();
   renderMessage();
   renderImages();
   renderStorage();
@@ -383,6 +387,8 @@ function showView(view, message = "") {
   if (!app) stopTimers();
   if (!app) $("#list").replaceChildren(); // no titles behind a form
   if (!app) clearCandidates();
+  // A modal sheet left open would keep the sign-in form inert.
+  if (!app && $("#plan-sheet").open) closePlanForm();
   $("#signin").hidden = view !== "signin";
   $("#otp").hidden = view !== "otp";
   $("#app").hidden = !app;
@@ -805,9 +811,26 @@ $("#board-plan").addEventListener("change", (event) => {
     return;
   }
   menu.dataset.before = menu.value;
-  if (!$("#plan-form").hidden) closePlanForm();
+  if ($("#plan-sheet").open) closePlanForm();
 });
 $("#edit-plan").addEventListener("click", () => openPlanForm($("#board-plan").value));
+// The sheet's dismiss gesture and Escape are 「キャンセル」 (shop-checkout-polish
+// D6): the board keeps what was typed on it.
+$("#plan-sheet").addEventListener("cancel", (event) => {
+  event.preventDefault();
+  closePlanForm();
+});
+// A tap outside the sheet (on its backdrop: the dialog itself is the
+// target, its fieldset filling it) is 「キャンセル」 too: iOS gives a dialog
+// no dismiss gesture of its own (D6).
+$("#plan-sheet").addEventListener("click", (event) => {
+  if (event.target === event.currentTarget) closePlanForm();
+});
+// The focused field kept above the keyboard (cart.js keepSheetFieldShown).
+$("#plan-sheet").addEventListener("focusin", () => requestAnimationFrame(keepSheetFieldShown));
+$("#plan-stores").addEventListener("toggle", () => requestAnimationFrame(keepSheetFieldShown));
+// 「日時」: a click on the input over the text opens the picker (D2).
+$("#board-time").addEventListener("click", pickBoardTime);
 
 let savingPlan = false;
 async function savePlanFromBoard() {
