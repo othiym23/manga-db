@@ -143,22 +143,31 @@ def _read(conn: psycopg.Connection, table: str, key: Key, columns: set[str]):
     return None if found is None else found[0]
 
 
-def _find(conn: psycopg.Connection, d: Desired, natural: dict[str, Any]):
-    """Primary key of a row whose natural key is natural, or None."""
+def _find_all(conn: psycopg.Connection, d: Desired, natural: dict[str, Any]):
+    """Primary keys of the rows whose natural key is natural, lowest first."""
+    if not natural:
+        raise ValueError(f"{d.target_table}: empty natural key for {d.source_record}")
     pk = pk_columns(conn, d.target_table)
     cond = sql.SQL(" AND ").join(
         sql.SQL("{} IS NOT DISTINCT FROM %s").format(sql.Identifier(c)) for c in natural
     )
     found = conn.execute(
-        sql.SQL("SELECT {} FROM {} WHERE {} ORDER BY {} LIMIT 1").format(
+        sql.SQL("SELECT {} FROM {} WHERE {} ORDER BY {}").format(
             _object(pk),
             _table(d.target_table),
             cond,
             sql.SQL(", ").join(sql.Identifier(c) for c in pk),
         ),
         list(natural.values()),
-    ).fetchone()
-    return None if found is None else found[0]
+    ).fetchall()
+    return [row[0] for row in found]
+
+
+def _find(conn: psycopg.Connection, d: Desired, natural: dict[str, Any]):
+    """Primary key of the row whose natural key is natural (the lowest, if
+    several have it), or None."""
+    found = _find_all(conn, d, natural)
+    return found[0] if found else None
 
 
 def _label(d: Desired, key: Key) -> str:
@@ -365,9 +374,20 @@ def _apply_unlinked(
     conn: psycopg.Connection, d: Desired, source: dict[str, Any], report: Report
 ) -> Key:
     """A source with no row: adopt the row its natural key names, or insert."""
-    key = _find(conn, d, d.natural)
-    if key is None:
+    found = _find_all(conn, d, d.natural)
+    if not found:
         return _insert(conn, d, source)
+    key = found[0]
+    if len(found) > 1:
+        # Adopt the lowest primary key, as before, but say so (issue #137).
+        report.add(
+            Kind.AMBIGUOUS_KEY,
+            d.source_table,
+            d.source_record,
+            target=_label(d, key),
+            detail=f"natural key names {len(found)} rows; adopted the first",
+            candidates="; ".join(_label(d, k) for k in found),
+        )
     _adopt(conn, d, key, source, report)
     return key
 
@@ -496,6 +516,11 @@ def apply(
     primary key, for every row that exists (not for rows deleted in Postgres),
     and marks each such source record loaded in report (coverage D3).
 
+    Raises ValueError for a Desired with an empty natural key, and for two
+    Desired with the same (source_table, source_record, target_table, part).
+    A natural key that names several rows adopts the lowest primary key and
+    reports AMBIGUOUS_KEY.
+
     Contract: callers sort desired by Airtable record id, and every source of
     one target (twin records) passes the same values. Twins that want the same
     natural key but other values are reported as TWIN_DISAGREES and the row
@@ -519,6 +544,15 @@ def apply(
     conn.execute("SET LOCAL TimeZone = 'UTC'")
     conn.execute("SET LOCAL IntervalStyle = 'postgres'")
     conn.execute("SET LOCAL extra_float_digits = 1")
+    for d in desired:
+        if not d.natural:
+            raise ValueError(
+                f"{d.target_table}: empty natural key for {d.source_record} (#137)"
+            )
+    refs = [(d.source_table, d.source_record, d.target_table, d.part) for d in desired]
+    if duplicated := sorted({r for r in refs if refs.count(r) > 1}):
+        # by_ref would keep the last silently (issue #137).
+        raise ValueError(f"duplicate source/target in desired: {duplicated}")
     sources = [{c: to_json(v) for c, v in d.values.items()} for d in desired]
     by_ref = {
         (d.source_table, d.source_record, d.target_table, d.part): source

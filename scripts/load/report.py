@@ -93,6 +93,8 @@ class Kind(StrEnum):
     UNACCOUNTED = "unaccounted"  # fetched, but no step loaded or reported it
     UNKNOWN_FIELD = "unknown-field"  # a fetched field airtable_schema.json lacks
     LINK_REMOVED = "link-removed"  # a ledger link row removed in Airtable (#61)
+    # A natural key that names several rows: the lowest primary key was adopted.
+    AMBIGUOUS_KEY = "ambiguous-key"
 
 
 # Kinds that make a run exit non-zero unless --allow-skips is given.
