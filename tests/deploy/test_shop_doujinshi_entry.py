@@ -9,16 +9,19 @@ against a far-off clock would be refreshed on every request, rotating the
 shared context's refresh token.
 """
 
+import re
 from datetime import datetime
 from urllib.parse import unquote
 from zoneinfo import ZoneInfo
 
 import psycopg
 import pytest
+import requests
 from playwright.sync_api import expect
 
 from tests.deploy import test_shop_stack as shop_stack
-from tests.deploy.conftest import docker_available
+from tests.deploy.conftest import API, docker_available
+from tests.deploy.make_cover_fixtures import COVER
 from tests.deploy.test_shop_stack import (
     _circle_book,
     _open_search,
@@ -547,8 +550,9 @@ REFUSAL = {
 
 
 def test_entry_refused_kept_for_attention(stack, world, shop_signed_in):
-    """Scenario A refused entry is kept for attention (part two adds the
-    photo)."""
+    """Scenario A refused entry is kept for attention, with its photo (D20):
+    the cover follows its entry into attention and keeps the photo on the
+    device; dismissing the entry dismisses the cover and deletes the photo."""
     page = shop_signed_in
     route = "**/rest/v1/rpc/record_doujinshi"
     page.route(route, lambda r: r.fulfill(status=400, json=REFUSAL))
@@ -559,13 +563,250 @@ def test_entry_refused_kept_for_attention(stack, world, shop_signed_in):
         _new_circle(page, "試験拒否", "シケンキョヒ")
         page.click("#entry-new-add")
         _rating(page, "All ages")
+        _take_photo(page)
         _send(page)
-        item = page.locator("#attention li", has_text=refused)
+        item = page.locator("#attention li[data-kind=doujinshi]", has_text=refused)
         expect(item).to_contain_text("読み")
+        cover = page.locator(
+            "#attention li[data-kind=doujinshi_cover]", has_text=refused
+        )
+        expect(cover).to_be_visible()
         # Moved to attention in the same transaction that took it out.
         assert _device_queues(page)["outbox"] == []
+        (held,) = [
+            e
+            for e in _device_queues(page)["attention"]
+            if e["kind"] == "doujinshi_cover"
+        ]
+        assert page.evaluate(READ_PHOTOS) == [held["payload"]["photo_key"]]
+        item.locator("button.dismiss").click()
+        expect(page.locator("#attention li")).to_have_count(0)
+        assert _device_queues(page) == {"outbox": [], "attention": []}
+        assert page.evaluate(READ_PHOTOS) == []
     finally:
         page.unroute(route)
+
+
+# The 同人誌 cover photo (part two: D18–D22). The photo is the cover
+# fixture, a JPEG of 299 × 475, so reducePhoto decodes and re-encodes it for
+# real; Storage is read as the service role.
+BUCKET = "doujinshi_cover_image"
+
+# The keys of the `photos` store (D19).
+READ_PHOTOS = """() => new Promise((resolve, reject) => {
+  const open = indexedDB.open("shop");
+  open.onerror = () => reject(open.error);
+  open.onsuccess = () => {
+    const request = open.result.transaction("photos").objectStore("photos").getAllKeys();
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => { open.result.close(); resolve(request.result); };
+  };
+})"""
+
+
+def _take_photo(page) -> None:
+    """The cover fixture, chosen in the form's file input; shown once reduced."""
+    page.set_input_files("#entry-photo-input", str(COVER))
+    expect(page.locator("#entry-photo img")).to_be_visible()
+
+
+def _service(stack) -> dict:
+    key = stack["keys"]["SERVICE_ROLE_KEY"]
+    return {"apikey": key, "Authorization": f"Bearer {key}"}
+
+
+def _bucket_objects(stack) -> set:
+    """Every object path in the 同人誌 cover bucket: its root's folders (one
+    per 同人誌), then each folder's objects."""
+
+    def listed(prefix: str) -> list:
+        r = requests.post(
+            f"{API}/storage/v1/object/list/{BUCKET}",
+            headers=_service(stack),
+            json={"prefix": prefix, "limit": 1000, "offset": 0},
+            timeout=20,
+        )
+        assert r.ok, r.text
+        return r.json()
+
+    paths = set()
+    for entry in listed(""):
+        if entry.get("id") is None:  # a folder
+            paths.update(f"{entry['name']}/{o['name']}" for o in listed(entry["name"]))
+        else:
+            paths.add(entry["name"])
+    return paths
+
+
+def _object_bytes(stack, path: str) -> bytes | None:
+    r = requests.get(
+        f"{API}/storage/v1/object/{BUCKET}/{path}", headers=_service(stack), timeout=20
+    )
+    return r.content if r.ok else None
+
+
+def _remove_objects(stack, paths) -> None:
+    if not paths:
+        return
+    r = requests.delete(
+        f"{API}/storage/v1/object/{BUCKET}",
+        headers=_service(stack),
+        json={"prefixes": sorted(paths)},
+        timeout=20,
+    )
+    assert r.ok, r.text
+
+
+def _covers(stack, title: str) -> list:
+    """The 同人誌 titled `title`'s covers: (path, MIME type, is_main)."""
+    with psycopg.connect(stack["dsn"]) as conn:
+        return conn.execute(
+            "SELECT c.image_path, c.image_mime, c.is_main FROM 同人誌_書影 AS c "
+            "JOIN 同人誌 AS d ON d.id = c.同人誌_id WHERE d.title = %s ORDER BY c.id",
+            (title,),
+        ).fetchall()
+
+
+def _recorded(stack, title: str) -> bool:
+    with psycopg.connect(stack["dsn"]) as conn:
+        return (
+            conn.execute("SELECT 1 FROM 同人誌 WHERE title = %s", (title,)).fetchone()
+            is not None
+        )
+
+
+def _photo_entry(page, title: str) -> None:
+    """Enters `title`, all ages, with the cover fixture as its photo."""
+    _open_form(page)
+    page.fill("#entry-title", title)
+    _rating(page, "All ages")
+    _take_photo(page)
+    _send(page)
+
+
+def test_photo_offline_uploaded_later(
+    stack, world, doujinshi, shop_aal2_context, webkit
+):
+    """Scenarios Photo taken offline, uploaded later; No upload before the
+    entry (An entered 同人誌's cover photo is uploaded after it)."""
+    context = _shop_context(
+        webkit, stack, storage_state=shop_aal2_context.storage_state()
+    )
+    before = _bucket_objects(stack)
+    added = set()
+    try:
+        page = context.new_page()
+        page.goto(SHOP)
+        _app_shown(page)
+        # The first sync has fetched the snapshot (成人指定 included).
+        _preset(page, "market")
+        expect(page.locator(f'[data-copy-id="{doujinshi["want"]}"]')).to_be_visible()
+        _sync_idle(page)
+        context.set_offline(True)
+        title = f"{TITLE}写真の本"
+        _photo_entry(page, title)
+        assert _kinds(page) == ["doujinshi", "doujinshi_cover"], _device_queues(page)
+        (cover,) = [e for e in _outbox(page) if e["kind"] == "doujinshi_cover"]
+        (entry,) = [e for e in _outbox(page) if e["kind"] == "doujinshi"]
+        assert cover["payload"]["entry_op_id"] == entry["op_id"]
+        assert cover["payload"]["mime"] == "image/jpeg"
+        assert cover["created_at"] > entry["created_at"]
+        assert page.evaluate(READ_PHOTOS) == [cover["payload"]["photo_key"]]
+        page.close()
+        # While it waits, nothing of it is in the bucket.
+        assert _bucket_objects(stack) == before
+
+        context.set_offline(False)
+        page = context.new_page()
+        page.goto(SHOP)
+        _app_shown(page)
+        _await_sent(page)
+        added = _bucket_objects(stack) - before
+        ((path, mime, main),) = _covers(stack, title)
+        assert added == {path}
+        assert path.endswith(f"/{cover['payload']['sha256']}.jpg")
+        assert (mime, main) == ("image/jpeg", True)
+        stored = _object_bytes(stack, path)
+        assert stored is not None and stored[:2] == b"\xff\xd8"  # a JPEG
+        assert page.evaluate(READ_PHOTOS) == []
+    finally:
+        _remove_objects(stack, added | (_bucket_objects(stack) - before))
+        context.close()
+
+
+def test_photo_upload_retried(stack, world, shop_signed_in):
+    """Scenario A failed upload is retried: the entry is recorded and its
+    photo's upload refused (500); the cover stays queued with its photo,
+    and 同期 uploads and attaches it, once."""
+    page = shop_signed_in
+    before = _bucket_objects(stack)
+    posts = []
+
+    def refuse(route):
+        if route.request.method != "POST":
+            route.continue_()
+            return
+        posts.append(route.request.url)
+        route.fulfill(
+            status=500, json={"statusCode": "500", "error": "test", "message": "test"}
+        )
+
+    storage = f"**/storage/v1/object/{BUCKET}/**"
+    page.route(storage, refuse)
+    title = f"{TITLE}再送の本"
+    try:
+        _photo_entry(page, title)
+        for _ in range(200):
+            if posts and _recorded(stack, title):
+                break
+            page.wait_for_timeout(100)
+        assert posts and _recorded(stack, title), (posts, _device_queues(page))
+        assert _kinds(page) == ["doujinshi_cover"], _device_queues(page)
+        assert len(page.evaluate(READ_PHOTOS)) == 1
+        assert _covers(stack, title) == []
+        page.unroute(storage)
+        _sync(page)
+        added = _bucket_objects(stack) - before
+        covers = _covers(stack, title)
+        assert len(covers) == 1 and added == {covers[0][0]}, (covers, added)
+        assert page.evaluate(READ_PHOTOS) == []
+    finally:
+        page.unroute(storage)
+        _remove_objects(stack, _bucket_objects(stack) - before)
+
+
+PHOTO_FILTER = (
+    """() => getComputedStyle(document.querySelector("#entry-photo img")).filter"""
+)
+
+
+def test_photo_blur(stack, world, shop_signed_in):
+    """Scenarios Blurred once R-18 is chosen; All ages is clear (An adult
+    cover photo is blurred in the form): the photo, a button labelled
+    写真を表示, blurs at R-18; a tap shows it clear until the 成人指定
+    changes; All ages is clear."""
+    page = shop_signed_in
+    try:
+        _open_form(page)
+        _take_photo(page)
+        photo = page.locator("#entry-photo")
+        expect(photo).to_have_attribute("aria-label", "写真を表示")
+        expect(photo).not_to_have_class(re.compile(r"\badult\b"))
+        page.click('#entry-rating button[data-rating="成人向け（性）"]')
+        expect(photo).to_have_class(re.compile(r"\badult\b"))
+        assert "blur" in page.evaluate(PHOTO_FILTER)
+        photo.click()
+        expect(photo).not_to_have_class(re.compile(r"\badult\b"))
+        expect(photo).to_have_attribute("aria-pressed", "true")
+        assert "blur" not in page.evaluate(PHOTO_FILTER)
+        page.click('#entry-rating button[data-rating="成人向け（暴力）"]')
+        expect(photo).to_have_class(re.compile(r"\badult\b"))
+        _rating(page, "All ages")
+        expect(photo).not_to_have_class(re.compile(r"\badult\b"))
+        assert "blur" not in page.evaluate(PHOTO_FILTER)
+    finally:
+        if page.locator("#view-doujinshi").is_visible():
+            page.click("#entry-cancel")
 
 
 FITS = """() => {

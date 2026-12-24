@@ -22,7 +22,8 @@ SCRIPT = r"""
 Bun.plugin({ name: "stub", setup(build) {
   build.onLoad({ filter: /\/app\/shop\/auth\.js$/ }, () => ({ loader: "js",
     contents: "export const db = {}; export const REQUEST_TIMEOUT_MS = 1;" +
-      " export const timed = async () => ({}); export const leftAfterAuthError = async () => false;" }));
+      " export const timed = async () => ({}); export const leftAfterAuthError = async () => false;" +
+      " export const authHeaders = async () => ({});" }));
   build.onLoad({ filter: /\/app\/shop\/idb\.js$/ }, () => ({ loader: "js",
     contents: "export const del = async () => {}; export const get = async () => {};" +
       " export const keys = async () => []; export const put = async () => {};" +
@@ -226,6 +227,9 @@ const cover = {
   jpeg: e.coverPath(7, sha, "image/jpeg"),
   png: e.coverPath(7, sha, "image/png"),
   webp: e.coverPath(12, sha, "image/webp"),
+  unknownType: (() => {
+    try { return e.coverPath(7, sha, "image/gif"); } catch (error) { return `threw ${error.name}`; }
+  })(),
   adult: ratings.map((r) => e.isAdult(r.name, ratings)),
   unknownRating: e.isAdult("不明", ratings),
   duplicateStatus: duplicate.status,
@@ -493,7 +497,8 @@ def test_unbought_refusals(answers):
 
 
 def test_cover_photo_rules(answers):
-    """D18, D19, D22: the object path as the loader's `object_path`; adult
+    """D18, D19, D22: the object path as the loader's `object_path` (an
+    unknown type throws, rather than give `.undefined`); adult
     when the rating's JPRO code is 03 or 04; Storage's duplicate reply (the
     live one: HTTP 400 whose body says statusCode "409") counts as uploaded,
     a 500 or a success does not; the digest; room to spare is half the free
@@ -503,6 +508,7 @@ def test_cover_photo_rules(answers):
         "jpeg": f"7/{sha}.jpg",
         "png": f"7/{sha}.png",
         "webp": f"12/{sha}.webp",
+        "unknownType": "threw TypeError",
         "adult": [False, False, True, True],
         "unknownRating": False,
         "duplicateStatus": 400,

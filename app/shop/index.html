@@ -350,6 +350,24 @@
               <legend data-i18n="entry.status">状態</legend>
               <div class="buttons"></div>
             </fieldset>
+            <!-- The cover photo (doujinshi-entry D19, D22): no capture, so iOS
+                 offers the camera and the library; blurred while adult. -->
+            <div class="entry-photo">
+              <label for="entry-photo-input" data-i18n="entry.photo">写真</label>
+              <input id="entry-photo-input" type="file" accept="image/*" />
+              <button
+                type="button"
+                id="entry-photo"
+                class="photo"
+                aria-pressed="false"
+                aria-label="写真を表示"
+                data-i18n-label="showPhoto"
+                hidden
+              >
+                <img alt="" />
+              </button>
+              <p id="entry-photo-error" class="error" role="alert"></p>
+            </div>
             <div id="entry-duplicate" role="status" hidden></div>
             <p id="entry-error" class="error" role="alert"></p>
             <div class="entry-buttons">

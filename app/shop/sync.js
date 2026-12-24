@@ -4,9 +4,10 @@
 // leaves the outbox only after its own success, or for `attention` when the
 // API refuses it for a reason a retry can't fix. Nothing here ever clears the
 // outbox or `attention` wholesale, so sign-out and reloads keep them.
-import { db, leftAfterAuthError, REQUEST_TIMEOUT_MS, timed } from "./auth.js";
+import { authHeaders, db, leftAfterAuthError, REQUEST_TIMEOUT_MS, timed } from "./auth.js";
 import { refreshSnapshot } from "./cache.js";
-import { all, put, tx } from "./idb.js";
+import { coverPath, uploadedAlready } from "./entry.js";
+import { all, get, put, tx } from "./idb.js";
 import { translateQueuedPurchase } from "./receipt.js";
 
 const MAX_RETRIES = 3; // ADR-007: clients retry SQLSTATE 40001
@@ -343,27 +344,43 @@ export function addLocalCopy(t, row) {
   };
 }
 
-// Queues a write and applies it locally, in one transaction: applyLocal(t,
-// entry) gets the transaction over the outbox, snapshot, cart, adds and
-// prefs stores (prefs: till-safety D4), and the queued entry (its op id included). For a purchase, the op
-// id is record_purchase's op_id; for an add, shop_add's. `meta`, when given,
-// is kept on the entry for display only and never sent. Returns the op id.
-export async function enqueue(kind, payload, applyLocal = () => {}, meta = undefined) {
-  const entry = {
-    op_id: crypto.randomUUID(),
+// The stores every enqueue's transaction spans (prefs: till-safety D4).
+const ENQUEUE_STORES = ["outbox", "snapshot", "cart", "adds", "prefs"];
+
+// Queues several writes and applies them locally, in one transaction over
+// ENQUEUE_STORES plus `stores` (a 同人誌 entry and its cover photo: "photos",
+// doujinshi-entry D20). Each item is {kind, payload, meta?, op_id?}; its
+// created_at follows the one before it (nextCreatedAt), so they replay in the
+// order given. An item may bring its op id, which a later item's payload can
+// then name (a cover names its entry's); else one is made. `meta`, when
+// given, is kept on the entry for display only and never sent.
+// applyLocal(t, entries) gets the transaction and the queued entries (op ids
+// included). Returns the op ids, in order.
+export async function enqueueAll(items, applyLocal = () => {}, stores = []) {
+  const entries = items.map(({ kind, payload, meta, op_id }) => ({
+    op_id: op_id ?? crypto.randomUUID(),
     kind,
     payload,
     created_at: nextCreatedAt(),
     attempts: 0,
     last_error: null,
     ...(meta === undefined ? {} : { meta }),
-  };
-  await tx(["outbox", "snapshot", "cart", "adds", "prefs"], "readwrite", (t) => {
-    t.objectStore("outbox").add(entry);
-    applyLocal(t, entry);
+  }));
+  await tx([...new Set([...ENQUEUE_STORES, ...stores])], "readwrite", (t) => {
+    const outbox = t.objectStore("outbox");
+    for (const entry of entries) outbox.add(entry);
+    applyLocal(t, entries);
   });
   changed();
-  return entry.op_id;
+  return entries.map((entry) => entry.op_id);
+}
+
+// Queues one write and applies it locally (enqueueAll of one): applyLocal(t,
+// entry) gets the transaction and the queued entry. For a purchase, the op
+// id is record_purchase's op_id; for an add, shop_add's. Returns the op id.
+export async function enqueue(kind, payload, applyLocal = () => {}, meta = undefined) {
+  const [opId] = await enqueueAll([{ kind, payload, meta }], (t, [entry]) => applyLocal(t, entry));
+  return opId;
 }
 
 const timedRequest = (build) => () => timed(build, REQUEST_TIMEOUT_MS);
@@ -530,6 +547,118 @@ async function replayUnbought({ payload: { id } }) {
   return error ? unboughtFailure(error, status) : DONE;
 }
 
+// A 同人誌's cover photo (doujinshi-entry D18, D20): uploaded to its bucket
+// once the entry is recorded, then attached with attach_doujinshi_cover.
+export const COVER_BUCKET = "doujinshi_cover_image";
+
+// A cover whose entry was refused waits in attention with it, keeping its
+// photo; app.js labels it from the code.
+const ENTRY_REFUSED = {
+  code: "entryRefused",
+  message: "its entry was refused",
+  details: null,
+  hint: null,
+};
+
+// A cover whose photo is gone from the device can't be uploaded.
+const PHOTO_MISSING = {
+  code: "photoMissing",
+  message: "the photo is not on the device",
+  details: null,
+  hint: null,
+};
+
+// Uploads the photo's bytes to `path` with upsert off, as the signed-in owner:
+// {status, body} (the body as text), or timed's {error, status: 0} when no
+// answer came. A plain fetch, so the reply read is the one captured live
+// (tests/deploy/fixtures/storage_duplicate.json), not a client's rewrap.
+function uploadCover(path, photo) {
+  return timed(async (signal) => {
+    const url = `${window.location.origin}/storage/v1/object/${COVER_BUCKET}/${path}`;
+    const response = await fetch(url, {
+      method: "POST",
+      headers: {
+        ...(await authHeaders()),
+        "Content-Type": photo.type,
+        "x-upsert": "false",
+      },
+      body: photo.bytes,
+      signal,
+    });
+    return { status: response.status, body: await response.text() };
+  }, REQUEST_TIMEOUT_MS);
+}
+
+// What an upload's reply means for the cover: null once the object is there
+// (stored now, or already: the path holds its own digest), else a replay
+// result. Storage answers some refusals with HTTP 400 and the real status in
+// the body's statusCode (as its duplicate), so that one is read first: 401
+// and 403 are auth, 429 and 5xx (or no answer) stop, any other refusal needs
+// attention.
+function uploadOutcome({ status, body, error }) {
+  if (error) return failure(error, 0);
+  if ((status >= 200 && status < 300) || uploadedAlready(status, body)) return null;
+  let parsed = null;
+  try {
+    parsed = JSON.parse(body);
+  } catch {
+    parsed = null;
+  }
+  const code = Number(parsed?.statusCode ?? status) || status;
+  const reason = {
+    code: String(parsed?.statusCode ?? status),
+    message: String(parsed?.message ?? parsed?.error ?? body ?? ""),
+    details: null,
+    hint: null,
+  };
+  if (code === 401 || code === 403) return { outcome: "auth", status: code, reason };
+  if (code === 429 || code >= 500) return { outcome: "stop", status, reason };
+  return { outcome: "attention", status, reason };
+}
+
+// D20: 1. the entry's 同人誌, read by its op id. No row: an entry refused (in
+// attention), or gone from the device without being recorded, can't be
+// recorded later, so the cover goes to attention and keeps its photo; an entry
+// still queued (which replay order never leaves behind) stops the pass.
+// 2. the upload, to coverPath with upsert off. 3. attach_doujinshi_cover,
+// idempotent by path, so a replay writes nothing. settle then deletes the
+// photo.
+async function replayCover({ payload: { entry_op_id, photo_key, mime, sha256 } }) {
+  const found = await withRetry(
+    timedRequest((signal) =>
+      db
+        .from("doujinshi_entry")
+        .select("同人誌_id")
+        .eq("op_id", entry_op_id)
+        .abortSignal(signal),
+    ),
+  );
+  if (found.error) return failure(found.error, found.status);
+  const bookId = found.data[0]?.["同人誌_id"];
+  if (bookId == null) {
+    const waiting = (await all("outbox")).some((entry) => entry.op_id === entry_op_id);
+    if (!waiting || (await get("attention", entry_op_id))) {
+      return { outcome: "attention", reason: ENTRY_REFUSED };
+    }
+    return { outcome: "stop", status: null, reason: { message: "its entry is not recorded yet" } };
+  }
+  const photo = await get("photos", photo_key);
+  if (!photo) {
+    return { outcome: "attention", reason: PHOTO_MISSING };
+  }
+  const path = coverPath(bookId, sha256, mime);
+  const refused = uploadOutcome(await uploadCover(path, { type: mime, bytes: photo.bytes }));
+  if (refused) return refused;
+  const { error, status } = await withRetry(
+    timedRequest((signal) =>
+      db
+        .rpc("attach_doujinshi_cover", { image_path: path, image_mime: mime, entry_op_id })
+        .abortSignal(signal),
+    ),
+  );
+  return error ? failure(error, status) : DONE;
+}
+
 // A kind with no replay here stays queued and is skipped: it never holds up
 // the others.
 const REPLAY = {
@@ -556,6 +685,7 @@ const REPLAY = {
   // 「購入済みにする」 (doujinshi-entry D12): a status write with its date.
   bought: replayStatus,
   unbought: replayUnbought,
+  doujinshi_cover: replayCover,
 };
 
 // Re-applies a still-queued write to a freshly fetched snapshot, given the
@@ -702,11 +832,12 @@ function updateAdd(t, opId, fields) {
 // in the same transaction (never before the server accepted it). A purchase
 // is kept under prefs' SENT_PURCHASES until the snapshot holds it, so the
 // purchase list shows it once, 「同期待ち」, in between (shop-purchase-list
-// D4).
+// D4). A cover's photo leaves the device with it (doujinshi-entry D20).
 function settle(entry) {
-  return tx(["outbox", "adds", "prefs"], "readwrite", (t) => {
+  return tx(["outbox", "adds", "prefs", "photos"], "readwrite", (t) => {
     t.objectStore("outbox").delete(entry.op_id);
     if (entry.kind === "add") updateAdd(t, entry.op_id, { sent: true });
+    if (entry.kind === "doujinshi_cover") t.objectStore("photos").delete(entry.payload.photo_key);
     if (entry.kind === "purchase") {
       const prefs = t.objectStore("prefs");
       const request = prefs.get(SENT_PURCHASES);
@@ -734,13 +865,32 @@ function toAttention(entry, reason) {
 
 // The owner's dismissal of an attention item (app.js confirms a purchase
 // first: its receipt is held only there). A dismissed add leaves the adds
-// list too: the server never had it.
+// list too: the server never had it. A dismissed cover's photo is deleted,
+// and a dismissed 同人誌 entry takes its cover with it, in attention or still
+// queued, and the cover's photo (doujinshi-entry D20).
 export async function dismissAttention(opId) {
-  await tx(["attention", "adds"], "readwrite", (t) => {
+  await tx(["attention", "adds", "outbox", "photos"], "readwrite", (t) => {
     const attention = t.objectStore("attention");
+    const photos = t.objectStore("photos");
     const request = attention.get(opId);
     request.onsuccess = () => {
-      if (request.result?.kind === "add") t.objectStore("adds").delete(opId);
+      const item = request.result;
+      if (item?.kind === "add") t.objectStore("adds").delete(opId);
+      if (item?.kind === "doujinshi_cover") photos.delete(item.payload.photo_key);
+      if (item?.kind === "doujinshi") {
+        const isCover = (entry) =>
+          entry.kind === "doujinshi_cover" && entry.payload?.entry_op_id === opId;
+        for (const name of ["attention", "outbox"]) {
+          const store = t.objectStore(name);
+          const covers = store.getAll();
+          covers.onsuccess = () => {
+            for (const cover of covers.result.filter(isCover)) {
+              store.delete(cover.op_id);
+              photos.delete(cover.payload.photo_key);
+            }
+          };
+        }
+      }
       attention.delete(opId);
     };
   });
@@ -895,7 +1045,8 @@ export async function dropWaitingBought(id) {
   return dropped;
 }
 
-// Writes and adds still on the device.
+// Writes and adds still on the device. A cover photo waiting to upload is a
+// write (kind doujinshi_cover), so it counts with them (doujinshi-entry D20).
 export async function pendingCount() {
   const entries = await all("outbox");
   const adds = entries.filter((entry) => entry.kind === "add").length;

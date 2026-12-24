@@ -1989,6 +1989,11 @@ function attentionText(item) {
   if (item.kind === "unbought" && reason?.hint === "on_purchase") {
     return `${name}: ${t("unbought.onPurchase")}`;
   }
+  // A cover photo waiting with its refused entry, or whose photo is gone
+  // (doujinshi-entry D20).
+  if (item.kind === "doujinshi_cover" && ["entryRefused", "photoMissing"].includes(reason?.code)) {
+    return `${name}: ${t(`cover.${reason.code}`)}`;
+  }
   const field = item.kind === "doujinshi" ? refusalField(reason?.details) : null;
   if (field) return `${name}: ${t("entry.refused").replace("{field}", t(field))}`;
   if (reason?.to !== undefined) {
