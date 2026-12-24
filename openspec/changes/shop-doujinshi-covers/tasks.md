@@ -8,8 +8,9 @@ No migration, no NDL request, no euterpe request.
 
 ## 1. Gate
 
-- [ ] 1.1 Owner approves the proposal, spec delta, design and tasks together
-      (the light path), answering owner questions 1–3.
+- [x] 1.1 Owner approves the proposal, spec delta, design and tasks together
+      (2026-12-24: "#531 gate approved", taking the recommendations on all three
+      questions).
 
 ## 2. Implementation (red first)
 

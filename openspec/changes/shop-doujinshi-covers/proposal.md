@@ -101,6 +101,9 @@ ADR-010 (同人誌 and their circles), docs/domain/doujinshi.md "Adult designati
 
 ## Owner questions
 
+Answered 2026-12-24: the owner approved the gate, taking the recommendation on
+each question below.
+
 Recommendation first in each.
 
 1. **Which 同人誌 covers the device saves.**
