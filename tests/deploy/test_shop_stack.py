@@ -1266,13 +1266,18 @@ SYNC_IDLE = """async () => {
 }"""
 
 
-def _sync_idle(page, timeout: float = 15) -> None:
-    """Waits until no sync pass, or its redraws and image run, is running.
-    Waits through the page, never time.sleep, as _await_status does."""
+def _poll_async(page, script: str, what: str, timeout: float = 15) -> None:
+    """Waits until an async page function answers true: polled with evaluate,
+    which awaits it (see SYNC_IDLE). Never time.sleep, as _await_status."""
     deadline = time.monotonic() + timeout
-    while not page.evaluate(SYNC_IDLE):
-        assert time.monotonic() < deadline, "sync never went idle"
+    while not page.evaluate(script):
+        assert time.monotonic() < deadline, what
         page.wait_for_timeout(50)
+
+
+def _sync_idle(page, timeout: float = 15) -> None:
+    """Waits until no sync pass, or its redraws and image run, is running."""
+    _poll_async(page, SYNC_IDLE, "sync never went idle", timeout)
 
 
 # Records each text the status pill shows, from now on.

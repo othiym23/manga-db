@@ -10,6 +10,7 @@ import functools
 import shutil
 import sys
 import threading
+import time
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
@@ -76,11 +77,20 @@ def _build(page):
 
 
 # The registration has no worker installing or waiting: the update checks the
-# last navigation started are over.
+# last navigation started are over. Async, so polled with evaluate, which
+# awaits it: wait_for_function takes the returned Promise as truthy and
+# returns at once (#470).
 SETTLED = """async () => {
   const registration = await navigator.serviceWorker.getRegistration();
   return registration.installing === null && registration.waiting === null;
 }"""
+
+
+def _settled(page, timeout: float = 15) -> None:
+    deadline = time.monotonic() + timeout
+    while not page.evaluate(SETTLED):
+        assert time.monotonic() < deadline, "the update checks never settled"
+        page.wait_for_timeout(50)
 
 
 def _controlled(page) -> None:
@@ -109,7 +119,7 @@ def test_one_version_after_update(webkit, served):
 
         # Back from the background with no navigation (an iOS home-screen
         # app resumed): the update is looked for then, and taken the same way.
-        page.wait_for_function(SETTLED)
+        _settled(page)
         page.wait_for_timeout(3000)  # WebKit's own check, after a navigation
         _deploy(shop, 3)
         page.wait_for_timeout(2000)

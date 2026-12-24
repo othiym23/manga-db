@@ -589,12 +589,42 @@ def test_cors_url_saved_byte_for_byte(stack, image_host, attach):
     _save_and_check(page, stack, manifestation, "cover.jpg", "image/jpeg")
 
 
+def test_save_retried_after_a_race(stack, image_host, attach):
+    """#467: a save that loses a race with another tab (attach_main_cover
+    answers 40001) is tried once more, and the owner never sees the code.
+    The error body is PostgREST's (the shape covers.js reads: code, message)."""
+    page, manifestation = attach
+    calls = []
+
+    def race_once(route):
+        calls.append(1)
+        if len(calls) == 1:
+            route.fulfill(
+                status=409,
+                json={
+                    "code": "40001",
+                    "details": None,
+                    "hint": None,
+                    "message": "could not serialize access due to concurrent update",
+                },
+            )
+        else:
+            route.continue_()
+
+    page.route("**/rpc/attach_main_cover", race_once)
+    _paste(page, manifestation, f"{image_host['base']}/redirect/cover.jpg")
+    expect(_row(page, manifestation).locator(".preview .info")).to_contain_text("JPEG")
+    _save_and_check(page, stack, manifestation, "cover.jpg", "image/jpeg")
+    assert len(calls) == 2
+    expect(page.locator("body")).not_to_contain_text("40001")
+
+
 def _requests_made(stack) -> int:
     """How many cover_fetch rows were ever made: the identity's last value."""
     with psycopg.connect(stack["dsn"]) as conn:
         (last,) = conn.execute(
-            "SELECT last_value FROM pg_sequences "
-            "WHERE sequencename = pg_get_serial_sequence('cover_fetch', 'id')::regclass::name"
+            "SELECT pg_sequence_last_value("
+            "pg_get_serial_sequence('cover_fetch', 'id')::regclass)"
         ).fetchone()
     return last or 0
 
