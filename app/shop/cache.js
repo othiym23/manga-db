@@ -86,6 +86,15 @@ export const SNAPSHOT_SOURCES = [
   // kind tells the unknown stand-in, which an entry with no circle links
   // (doujinshi-entry D15, D16).
   { name: "stand_in_circle", select: "サークル_id, kind", order: "サークル_id" },
+  // Each 同人誌's main cover, saved with the list's images and shown on its
+  // card, its 検索 and circle rows and its board line (shop-doujinshi-covers
+  // D1, D3).
+  {
+    name: "同人誌_書影",
+    select: "同人誌_id, image_path, image_mime",
+    order: "同人誌_id",
+    filter: (query) => query.eq("is_main", true),
+  },
   // The 同人誌 entry form (doujinshi-entry D14): the four 成人指定 (and their
   // JPRO codes, for the blur), the held 即売会, and their iterations with
   // each one's schedule, so the date offers the event's days offline.
@@ -179,6 +188,7 @@ export async function fetchedAt() {
 // offline.
 
 const COVER_BUCKET = "cover_image";
+const DOUJINSHI_COVER_BUCKET = "doujinshi_cover_image";
 const MARK_BUCKET = "composite_mark";
 // Amazon's stand-in for a copy with no stored 書影 (pwa-amazon-covers D4): kept
 // in `images` as "amazon/<ISBN-10>", never in the catalogue.
@@ -226,11 +236,51 @@ export function amazonOf(row) {
   return path ? { bucket: AMAZON_BUCKET, path, mime: null } : null;
 }
 
-// Every cover and mark of the rows, once each, sorted by key, then the Amazon
-// images, sorted: a quota stop on one of those leaves the stored ones saved.
-export function imagesOf(rows) {
+// A 同人誌_書影 snapshot row's image (shop-doujinshi-covers D1).
+export function doujinshiCoverOf(row) {
+  return { bucket: DOUJINSHI_COVER_BUCKET, path: row.image_path, mime: row.image_mime };
+}
+
+// 同人誌_id → its main cover's image, from the 同人誌_書影 snapshot rows.
+export function doujinshiCovers(rows) {
+  return new Map(rows.map((row) => [row["同人誌_id"], doujinshiCoverOf(row)]));
+}
+
+// The waiting cover photos (shop-doujinshi-covers D4): 同人誌_id → the key of
+// its photo in `photos`, from the queued doujinshi_cover writes (`entries`:
+// the outbox, and 要確認's items, which keep their photo too). A cover is
+// found under its entry's local id, from the entry while it is queued, or
+// from the cover's own meta.ids; and under the server id, once its replay
+// has read it (meta.同人誌_id).
+export function photoKeys(entries) {
+  const local = new Map(
+    entries
+      .filter((entry) => entry.kind === "doujinshi")
+      .map((entry) => [entry.op_id, entry.meta?.ids?.["同人誌_id"]]),
+  );
+  const out = new Map();
+  for (const entry of entries) {
+    if (entry.kind !== "doujinshi_cover") continue;
+    const key = entry.payload?.photo_key;
+    const ids = [
+      local.get(entry.payload?.entry_op_id) ?? entry.meta?.ids?.["同人誌_id"],
+      entry.meta?.["同人誌_id"],
+    ];
+    for (const id of ids) if (id != null && key) out.set(id, key);
+  }
+  return out;
+}
+
+// Every cover and mark of the rows, once each, and each 同人誌's main cover
+// (`covers`: 同人誌_書影 rows), sorted by key, then the Amazon images,
+// sorted: a quota stop on one of those leaves the stored ones saved.
+export function imagesOf(rows, covers = []) {
   const byKey = new Map();
   const amazon = new Map();
+  for (const row of covers) {
+    const image = doujinshiCoverOf(row);
+    byKey.set(imageKey(image), image);
+  }
   for (const row of rows) {
     for (const image of [coverOf(row), markOf(row)]) {
       if (image) byKey.set(imageKey(image), image);
@@ -256,9 +306,12 @@ export function ownedImagesOf(holdings) {
   return [...byKey.keys()].sort().map((key) => byKey.get(key));
 }
 
-// The keys a prune keeps: the list copies' images and the owned ones.
-export function keepKeys(holdings, copies) {
-  return [...new Set([...imagesOf(copies), ...ownedImagesOf(holdings)].map(imageKey))];
+// The keys a prune keeps: the list copies' images, the 同人誌 main covers
+// (`covers`: 同人誌_書影 rows) and the owned ones.
+export function keepKeys(holdings, copies, covers = []) {
+  return [
+    ...new Set([...imagesOf(copies, covers), ...ownedImagesOf(holdings)].map(imageKey)),
+  ];
 }
 
 // Whether `count` images of `bytesEach` leave room to spare (D9): at most half

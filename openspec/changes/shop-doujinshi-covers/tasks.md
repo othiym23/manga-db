@@ -14,19 +14,19 @@ No migration, no NDL request, no euterpe request.
 
 ## 2. Implementation (red first)
 
-- [ ] 2.1 **Capture the reads (D9).** In the local stack, as the aal2 owner:
+- [x] 2.1 **Capture the reads (D9).** In the local stack, as the aal2 owner:
       read `同人誌_書影?is_main=eq.true` through PostgREST, and download a
       stored 同人誌 cover from `doujinshi_cover_image` with the 600 px
       transform. Record each reply's shape and the rendition's byte size in the
       test's comments (the D3 estimate). If either read is refused, stop and
       reopen the design: it would need a grant or policy change, which is a
       migration.
-- [ ] 2.2 **Unit tests, red** (`tests/app/test_shop_cache.py`, extending the
+- [x] 2.2 **Unit tests, red** (`tests/app/test_shop_cache.py`, extending the
       `imagesOf`/`keepKeys` tests rather than adding worlds): the 同人誌 covers'
       keys sort among the stored images, before Amazon's; `keepKeys` keeps them;
       the photo map gives a local id while the entry is queued and the server id
       from the cover write's `meta` after. Each fails on today's code.
-- [ ] 2.3 **Stack tests, red.** Extend the existing worlds, WebKit:
+- [x] 2.3 **Stack tests, red.** Extend the existing worlds, WebKit:
   - `test_market_lists_doujinshi_by_circle` (the `doujinshi` world, with one All
     ages and one R-18 main cover added and one 同人誌 left without):
     - "A market card shows its cover", "No cover, no placeholder" and "All ages
@@ -49,7 +49,7 @@ No migration, no NDL request, no euterpe request.
   Run only the changed tests (`-k`, `-n 1 --dist loadfile`): each fails on
   today's code.
 
-- [ ] 2.4 **The snapshot and the saving pass (D1, D3).** `cache.js`: the source,
+- [x] 2.4 **The snapshot and the saving pass (D1, D3).** `cache.js`: the source,
       the 同人誌 cover map, and the covers in `imagesOf` order and in
       `keepKeys`. `app.js`: `saveImages` passes them. 2.2's tests pass.
 - [ ] 2.5 **The helper and the blur (D2, D5, D6).**

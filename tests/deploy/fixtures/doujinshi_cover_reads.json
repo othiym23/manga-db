@@ -1,0 +1,42 @@
+{
+  "_comment": "The two reads cache.js makes of a 同人誌's main cover (shop-doujinshi-covers D1, D9, task 2.1), captured live on the local stack 2026-12-24 as the aal2 owner through envoy by tests/deploy/test_shop_doujinshi_entry.py test_cover_reads_captured: rest, PostgREST's reply to GET /rest/v1/同人誌_書影?select=同人誌_id,image_path,image_mime&is_main=eq.true (one 同人誌 with a main and a second cover; only the main is answered); render, Storage's reply to the 600 px transform of the main cover (GET /storage/v1/render/image/authenticated/doujinshi_cover_image/<path>?width=600); app, the same two reads through the shop's own client (postgrest-js select with .eq(\"is_main\", true), storage-js download with transform width 600). The photo was drawn in the page at photo.js's size and quality (1600 × 2263, JPEG 0.85, with a grain: original_bytes is larger than a real reduced photo's 250-450 KB); its 600 px rendition is the D3 estimate's measure (about 82 KB against a book cover's 70 KB).",
+  "rest": {
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "body": [
+      {
+        "同人誌_id": 4,
+        "image_path": "4/aac88a041547c7096f58c6af68d9262543c7a4f884ff089963649da6b86433e9.jpg",
+        "image_mime": "image/jpeg"
+      }
+    ]
+  },
+  "render": {
+    "status": 200,
+    "content_type": "image/jpeg",
+    "bytes": 82100
+  },
+  "app": {
+    "table": {
+      "status": 200,
+      "error": null,
+      "data": [
+        {
+          "同人誌_id": 4,
+          "image_path": "4/aac88a041547c7096f58c6af68d9262543c7a4f884ff089963649da6b86433e9.jpg",
+          "image_mime": "image/jpeg"
+        }
+      ]
+    },
+    "download": {
+      "error": null,
+      "type": "image/jpeg",
+      "size": 82100,
+      "dims": [
+        600,
+        849
+      ]
+    }
+  },
+  "original_bytes": 1735763
+}

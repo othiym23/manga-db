@@ -1447,8 +1447,11 @@ function refreshImages() {
 }
 
 async function saveImages() {
-  const [copies, holdings] = await Promise.all([snapshot("shop_copy"), snapshot("isbn_holding")]);
-  const images = imagesOf(copies);
+  const [copies, holdings, covers] = await Promise.all(
+    ["shop_copy", "isbn_holding", "同人誌_書影"].map(snapshot),
+  );
+  // Every 同人誌's main cover too (shop-doujinshi-covers D3).
+  const images = imagesOf(copies, covers);
   const { added, saved, total, full } = await cacheImages(images, (progress) =>
     setImages({ key: "imagesSaving", ...progress }),
   );
@@ -1458,7 +1461,7 @@ async function saveImages() {
   else setImages(null); // nothing needed saving
   if (!full && (await get("prefs", COVERS_SAVING)) === true) await saveOwned(holdings);
   // Kept: what a list copy or an owned holding names (D9), never the list's alone.
-  await pruneImages(keepKeys(holdings, copies));
+  await pruneImages(keepKeys(holdings, copies, covers));
   refreshStorage();
   if (added > 0) await renderList();
 }
