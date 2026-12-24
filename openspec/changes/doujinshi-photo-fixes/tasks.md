@@ -33,7 +33,7 @@ No migration, no NDL request.
       (`entry.photoLost`, `attention.coverRefused`, in ja and en),
       `mise run shop:version`. The tests in 2.2 pass. Red check per fix: disable
       only that fix, see its test fail, restore, and grep for the marker.
-- [ ] 2.4 **#518, #519 (D5).** `mise run db:test` passes, and 110 still fails
+- [x] 2.4 **#518, #519 (D5).** `mise run db:test` passes, and 110 still fails
       for an `attach_doujinshi_other` name. Show that with a throwaway
       migration, not committed.
 - [ ] 2.5 **#517:** `test_attach_cover_first_is_main_race` in
