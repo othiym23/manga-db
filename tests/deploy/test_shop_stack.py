@@ -3742,6 +3742,23 @@ def test_triage_offline_says_so_and_reloads_on_reconnect(
         expect(status).to_be_hidden()
         expect(empty).to_be_hidden()
         _split_chosen(page, copy_id, f"{TRIAGE_TITLE} 68")
+        # A load the server refuses (not offline), the candidate still held:
+        # the pane says what the status line says, not 「候補はもうありません」
+        # (#497).
+        failure = "試験の読み込み失敗"
+        page.route(
+            CANDIDATES_ROUTE,
+            lambda route: route.fulfill(
+                status=400, json={"code": "XX000", "message": failure}
+            ),
+        )
+        try:
+            _from_menu(page, '[data-menu="triage"]')
+            expect(status).to_have_text(failure)
+            expect(empty).to_be_visible()
+            expect(empty).to_have_text(failure)
+        finally:
+            page.unroute(CANDIDATES_ROUTE)
     finally:
         page.set_viewport_size(SHOP_VIEWPORT)
 
@@ -3912,7 +3929,7 @@ def test_triage_decisions_set_status(stack, no_candidates, shop_signed_in):
     「71」 pressed while 「70」's reload is held, released once that reload
     is due, still counts (#453; triage-robustness D1, D2)."""
     page = shop_signed_in
-    isbns = {v: _isbn13(f"9784000000{v}") for v in ("70", "71", "72", "79")}
+    isbns = {v: _isbn13(f"9784000000{v}") for v in ("70", "71", "72", "78", "79")}
     # 「70」 and 「79」 in 著作 of their own, so none fold (triage-layout D6).
     ids = {
         v: add_candidate(
@@ -3942,6 +3959,33 @@ def test_triage_decisions_set_status(stack, no_candidates, shop_signed_in):
     _sync_idle(page)  # the decision's own pass, and its reload, are over
     assert page.evaluate("window.__drawn") == 0, "the decided card was drawn again"
     expect(cards["79"]).to_have_count(0)
+    # ☰ → 新刊 with its request held, 後で on 「78」 in one column, then the
+    # window widened to the split while the request (and the decision's
+    # reload) are still held (#499): the list the decision left counts as
+    # drawn, so the pane shows a candidate, not 「読み込み中…」.
+    held = []
+    page.route(CANDIDATES_ROUTE, held.append)
+    try:
+        _from_menu(page, '[data-menu="triage"]')
+        deadline = time.monotonic() + 15
+        while not held:
+            assert time.monotonic() < deadline, "新刊 asked for no load"
+            page.wait_for_timeout(50)
+        _choose(cards["78"], "queued")
+        expect(cards["78"]).to_have_count(0)
+        page.set_viewport_size(SPLIT_VIEWPORT)
+        try:
+            expect(
+                page.locator("#triage-detail article.candidate-detail")
+            ).to_have_count(1)
+        finally:
+            page.set_viewport_size(SHOP_VIEWPORT)
+    finally:
+        for route in held:
+            route.continue_()
+        page.unroute(CANDIDATES_ROUTE, held.append)
+    _await_status(page, stack, ids["78"], "queued")
+    _sync_idle(page)
     # 「70」's decision reloads 新刊; its request is held, 後で on 「71」 is
     # pressed, the reload comes due, then the press ends.
     _press_across_reload(
@@ -4663,6 +4707,19 @@ PULL_FROM = """([selector, cancel]) => {
 }"""
 
 
+# The split's rule for #credit as written, and its margin as computed: the
+# page's foot keeps clear of the home indicator (#500). Headless WebKit's
+# inset is 0, so only the rule's text can show it (as BAR_GEOMETRY).
+CREDIT_FOOT = """() => {
+  const rules = [...document.styleSheets].flatMap((s) => [...s.cssRules])
+    .flatMap((r) => (r.cssRules ? [...r.cssRules] : [r]))
+    .filter((r) => r.selectorText === 'html[data-panel="triage"] #credit');
+  return { rule: rules.map((r) => r.cssText).join(" "),
+    margin: getComputedStyle(document.querySelector("#credit")).marginBottom,
+    top: getComputedStyle(document.querySelector("#credit")).marginTop };
+}"""
+
+
 def _split_chosen(page, copy_id: int, title: str) -> None:
     """The candidate `copy_id` is the split's choice (design D3): its row,
     and no other, is marked in the list pane, and the detail pane shows its
@@ -4770,6 +4827,9 @@ def test_triage_split_layout(stack, no_candidates, shop_signed_in):
             expect(card).to_be_visible()
         expect(list_pane.locator("details.fold")).to_have_count(1)
         split_shown("1180")
+        foot = page.evaluate(CREDIT_FOOT)
+        assert "safe-area-inset-bottom" in foot["rule"], foot
+        assert foot["margin"] == foot["top"], foot  # the inset is 0 here
         order = list_pane.locator("article.candidate").evaluate_all(
             "(all) => all.map((c) => Number(c.dataset.copyId))"
         )
@@ -4922,10 +4982,16 @@ def test_triage_split_layout(stack, no_candidates, shop_signed_in):
         newer = add_candidate(
             stack, "1", next(isbn), work=f"{SPLIT_TITLE}新着", release_date="2027-02-10"
         )
+        # An unlinked 出版社 name too, so 要確認 grows above the list (#498).
+        with psycopg.connect(stack["dsn"]) as conn:
+            check_name = _variant(conn, f"{TITLE}分割要確認")
         _redrawn(page, lambda: _from_menu(page, "#send"))
         expect(
             list_pane.locator(f'article.candidate[data-copy-id="{newer}"]')
         ).to_have_count(1)
+        expect(
+            list_pane.locator(f'#variants li[data-variant-id="{check_name}"]')
+        ).to_be_attached()
         _split_chosen(page, undated, f"{SPLIT_TITLE}未定 1")
         after = cards[1].evaluate(top)
         assert abs(after - before) <= 2, (before, after)
@@ -4937,6 +5003,10 @@ def test_triage_split_layout(stack, no_candidates, shop_signed_in):
         page.emulate_media(color_scheme="no-preference")
         _from_menu(page, '[data-lang="ja"]')
         page.set_viewport_size(SHOP_VIEWPORT)
+        with psycopg.connect(stack["dsn"]) as conn:
+            conn.execute(
+                "DELETE FROM publisher_variant WHERE name = %s", (f"{TITLE}分割要確認",)
+            )
 
 
 def _reopened(page) -> None:

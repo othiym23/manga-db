@@ -2418,9 +2418,11 @@ details[open] > summary.section-head::before {
     flex-direction: column;
   }
 
+  /* The page's foot, now that body has no bottom padding: clear of the
+     home indicator on an iPad that has one (#500). */
   html[data-panel="triage"] #credit {
     flex: none;
-    margin: 0.25rem 0;
+    margin: 0.25rem 0 calc(0.25rem + env(safe-area-inset-bottom));
   }
 
   html[data-panel="triage"] #view-triage {

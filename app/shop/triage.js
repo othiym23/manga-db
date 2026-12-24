@@ -22,6 +22,11 @@ const $ = (selector) => document.querySelector(selector);
 // same width, and the two must agree.
 export const SPLIT_QUERY = "(min-width: 1100px)";
 const split = matchMedia(SPLIT_QUERY);
+// Whether the window is split now, read afresh: a MediaQueryList's cached
+// `matches` can lag a resize until the next frame (Chromium's did, a key
+// pressed just after the window narrowed to 1024 px deciding as if split),
+// so only the change listener reads `split` itself (#504).
+const isSplit = () => matchMedia(SPLIT_QUERY).matches;
 
 // edition_type values (the enum in manga.sql) are Japanese already; English
 // gets a label map, with the raw value as the fallback in both languages.
@@ -227,10 +232,7 @@ function draw(rows) {
   }
   updateCount();
   markChosen();
-  if (anchor) {
-    const row = shownRow(anchor.key);
-    if (row) $("#triage-list-pane").scrollTop += paneOffset(row) - anchor.top;
-  }
+  keepListPlace(anchor);
 }
 
 // The 著作 folded since 新刊 was last shown: one stays folded, however few
@@ -631,7 +633,12 @@ async function decide(row, decision) {
   }
   if (group && !group.querySelector("article.candidate, details.fold")) group.remove();
   updateCount();
-  reconcileChoice();
+  // A load in flight, stale now (loadToken), will mark nothing drawn, so
+  // the list as it stands counts as drawn: else, decided in one column
+  // just after 新刊 was shown, the split's pane would stay on 「読み込み中…」
+  // until the next load (#499). markDrawn reconciles the choice.
+  if (candidatesListed) markDrawn("candidates");
+  else reconcileChoice();
   settleChoice();
   await send();
 }
@@ -721,9 +728,20 @@ function shownRow(key) {
 }
 
 function anchorOf() {
-  if (!split.matches || !chosen) return null;
+  if (!isSplit() || !chosen) return null;
   const row = shownRow(chosen.key);
   return row ? { key: chosen.key, top: paneOffset(row) } : null;
+}
+
+// The list pane's place, read before a redraw of 候補 or 要確認 (design D3),
+// and put back after it by keepListPlace: the anchored row back where it
+// was, so neither a candidate listed above it nor a change in 要確認's
+// height moves the list under the owner's finger (#498).
+export const listPlace = anchorOf;
+
+export function keepListPlace(anchor) {
+  const row = anchor && shownRow(anchor.key);
+  if (row) $("#triage-list-pane").scrollTop += paneOffset(row) - anchor.top;
 }
 
 // A row's offset from the top of the list pane, as drawn.
@@ -735,7 +753,7 @@ const paneOffset = (row) =>
 function markChosen() {
   const pane = $("#triage-list-pane");
   for (const el of pane.querySelectorAll('[aria-current="true"]')) el.removeAttribute("aria-current");
-  if (split.matches && resolved && chosen) shownRow(chosen.key)?.setAttribute("aria-current", "true");
+  if (isSplit() && resolved && chosen) shownRow(chosen.key)?.setAttribute("aria-current", "true");
 }
 
 function openFold(fold) {
@@ -758,7 +776,7 @@ function choose(key, { scroll = true } = {}) {
   }
   markChosen();
   drawPane();
-  if (scroll && split.matches) shownRow(key)?.scrollIntoView({ block: "nearest" });
+  if (scroll && isSplit()) shownRow(key)?.scrollIntoView({ block: "nearest" });
 }
 
 // An item landed on: a closed fold opens to its first card (in the split;
@@ -770,7 +788,7 @@ function chooseItem(el, options) {
   }
   const first = foldRows.get(el)?.[0];
   if (!first) return;
-  if (split.matches) openFold(el);
+  if (isSplit()) openFold(el);
   choose(`copy:${first["個別資料_id"]}`, options);
 }
 
@@ -810,7 +828,7 @@ function reconcileChoice({ restoring = false } = {}) {
   }
   const fold = key && foldHolding(key);
   if (fold) {
-    if (restoring && split.matches) openFold(fold);
+    if (restoring && isSplit()) openFold(fold);
     choose(key, scroll);
     return;
   }
@@ -868,7 +886,7 @@ export function triageShown() {
 // 要確認 item (always drawn fresh), or what the list says: offline, still
 // loading, or nothing listed.
 function drawPane({ force = false } = {}) {
-  if (!split.matches) return;
+  if (!isSplit()) return;
   const key = resolved ? (chosen?.key ?? null) : null;
   if (!force && key !== null && key === paneKey && key.startsWith("copy:")) return;
   // A press on the pane's button in progress: the draw is owed until it
@@ -905,6 +923,13 @@ function drawPane({ force = false } = {}) {
   empty.hidden = Boolean(node);
   if (node) return;
   const nothing = choosable().length === 0 || (key?.startsWith("copy:") && !candidatesListed);
+  // A load that failed with the server's own error: the pane says what the
+  // status line says, not that nothing is left (#497).
+  if (nothing && statusShown?.text) {
+    delete empty.dataset.i18n;
+    empty.textContent = statusShown.text;
+    return;
+  }
   empty.dataset.i18n =
     loadFailedOffline && nothing ? "triage.offline" : resolved ? "triage.empty" : "loading";
   empty.textContent = t(empty.dataset.i18n);
@@ -917,7 +942,7 @@ split.addEventListener("change", () => {
   if ($("#view-triage").hidden) return;
   markChosen();
   const row = resolved && chosen ? shownRow(chosen.key) : null;
-  if (split.matches) {
+  if (isSplit()) {
     drawPane({ force: true });
     row?.scrollIntoView({ block: "nearest" });
   } else {
@@ -936,11 +961,9 @@ const DECISION_KEYS = { KeyW: "want", KeyL: "queued", KeyR: "research", KeyD: "d
 // iPadOS's and Safari's; Shift is left alone too); and it is a press, not a
 // held key's repeat ("Each press SHALL act at most once"); and not an
 // IME's composition key.
-// The width is read afresh: a MediaQueryList's `matches` can lag a resize
-// until the next frame (Chromium did, a key pressed just after the window
-// narrowed to 1024 px deciding as if split).
+// The width is read afresh (isSplit).
 function keyMayAct(event) {
-  if (!matchMedia(SPLIT_QUERY).matches || $("#view-triage").hidden) return false;
+  if (!isSplit() || $("#view-triage").hidden) return false;
   if (event.isComposing || event.keyCode === 229) return false; // an IME's key
   if (document.querySelector("dialog[open]")) return false;
   if (!$("#menu").hidden || !$("#sort-menu").hidden) return false;
@@ -1006,7 +1029,7 @@ export function initTriage({ send: sync }) {
   // A tap on a row chooses it, in the split only (design D2); a tap on a
   // closed fold's summary lets it open, then chooses its first card.
   $("#triage-list-pane").addEventListener("click", (event) => {
-    if (!split.matches || event.target.closest("button, a, input, select, textarea")) return;
+    if (!isSplit() || event.target.closest("button, a, input, select, textarea")) return;
     const summary = event.target.closest("details.fold > summary");
     if (summary) {
       if (!summary.parentElement.open) summary.parentElement.dataset.chooseFirst = "true";

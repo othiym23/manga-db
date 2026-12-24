@@ -149,7 +149,9 @@ import {
   advanceChoice,
   clearCandidates,
   initTriage,
+  keepListPlace,
   lastLoadOffline,
+  listPlace,
   loadCandidates,
   markDrawn,
   relabelCandidates,
@@ -1606,6 +1608,8 @@ async function renderOwnerLists() {
   const kept = adds.filter((add) => addSection(add, now) === "check");
   const rows = adds.filter((add) => addSection(add, now) === "adds");
   const titles = new Map(holdings.filter((row) => row.isbn).map((row) => [row.isbn, labelOf(row)]));
+  // The split's list pane keeps its place as 要確認 grows or shrinks (#498).
+  const place = listPlace();
   $("#variants").replaceChildren(...renderVariants(listed));
   $("#variants").hidden = listed.length === 0;
   $("#kept").replaceChildren(...renderAdds(kept, now));
@@ -1624,6 +1628,7 @@ async function renderOwnerLists() {
       ...kept.map((add) => [`add:${add.op_id}`, () => renderAdds([add], now)[0]]),
     ]),
   );
+  keepListPlace(place);
   markDrawn("check");
 }
 
