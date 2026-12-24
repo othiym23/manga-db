@@ -442,10 +442,11 @@ export async function imageUrl(key) {
 // An image to show (triage-layout D4, D9): the saved copy's object URL, else,
 // online, the rendition downloaded now and shown, never stored; else null
 // (offline with nothing saved, or a failed download). `image` may be null.
-// With `remember`, a failed download isn't asked again for the page's life,
-// as AMAZON_FAILED keeps Amazon's, so the lists' redraws don't download it
-// again and again (shop-doujinshi-covers review M7); the next images run
-// may still save it.
+// With `remember`, a failed download isn't asked again for a minute, or until
+// the device comes back online, so the lists' redraws don't download it again
+// and again (shop-doujinshi-covers review M7), while one dropped request at a
+// flaky venue doesn't leave the image blank until a reload. The next images
+// run may still save it.
 export async function imageSrc(image, { remember = false } = {}) {
   if (!image) return null;
   const key = imageKey(image);
@@ -454,7 +455,7 @@ export async function imageSrc(image, { remember = false } = {}) {
   // Offline, only what is saved shows (spec client/shopping-pwa: Owned,
   // offline, not saved), even one fetched earlier this session.
   if (!navigator.onLine) return null;
-  if (remember && unshown.has(key)) return null;
+  if (remember && Date.now() - (unshown.get(key) ?? -Infinity) < UNSHOWN_MS) return null;
   // One download per key, shared by every card showing it (a シリーズ mark
   // on many cards); a failed one is asked again next time, unless remembered.
   if (!fetched.has(key)) {
@@ -468,13 +469,15 @@ export async function imageSrc(image, { remember = false } = {}) {
     );
   }
   const url = await fetched.get(key);
-  if (!url && remember) unshown.add(key);
+  if (!url && remember) unshown.set(key, Date.now());
   return url;
 }
 
-// The keys whose download failed under imageSrc's `remember`, for the page's
-// life.
-const unshown = new Set();
+// The keys whose download failed under imageSrc's `remember` → when, kept
+// UNSHOWN_MS and forgotten when the device comes back online.
+const unshown = new Map();
+const UNSHOWN_MS = 60_000;
+globalThis.addEventListener?.("online", () => unshown.clear());
 
 // The cover photos waiting on the device (shop-doujinshi-covers D4): key in
 // `photos` → {promise, urls}, urls being {thumb, full} object URLs once made,

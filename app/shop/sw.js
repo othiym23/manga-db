@@ -2,7 +2,7 @@
 // files, written by `mise run shop:version`; tests/app/test_shop_files.py
 // checks it and that PRECACHE names exactly the folder's files, plus
 // config.js, minus sw.js and vendor/README.md. Never edit VERSION by hand.
-const VERSION = "20df156fd866";
+const VERSION = "8165be2ab23d";
 const PRECACHE = [
   "adds.js",
   "amazon-mark.png",

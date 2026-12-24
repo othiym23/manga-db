@@ -218,10 +218,16 @@ const failedCover = { bucket: "doujinshi_cover_image", path: "9/fail.jpg", mime:
 const drawn = [await cache.imageSrc(failedCover, { remember: true }),
                await cache.imageSrc(failedCover, { remember: true })];
 const coverDownloads = flight.options.length - before;
+// A minute on, it is asked again: one dropped request doesn't leave it blank.
+const realNow = Date.now;
+Date.now = () => realNow() + 61_000;
+await cache.imageSrc(failedCover, { remember: true });
+Date.now = realNow;
+const askedAgain = flight.options.length - before - coverDownloads;
 
 console.log(JSON.stringify({
   coverOrder, coverShape: withCovers.find((i) => i.bucket === "doujinshi_cover_image"), photos,
-  attentionPhotos, revokedWhileShown, revokedOnceGone, failedCover: { drawn, coverDownloads },
+  attentionPhotos, revokedWhileShown, revokedOnceGone, failedCover: { drawn, coverDownloads, askedAgain },
   owned: owned.map((i) => `${i.bucket}/${i.path}`), ownedShape: owned, sameKeys, keep,
   keptAfterPrune: kept.stored, lanes: { saved: lanes.result.saved, ...laneFlight },
   room: [hasRoom({ quota: 100, usage: 60 }, 4, 5), hasRoom({ quota: 100, usage: 60 }, 5, 5),
@@ -405,9 +411,14 @@ def test_photo_urls_revoked_once_unshown(answers):
 
 
 def test_failed_cover_download_remembered(answers):
-    """A failed 同人誌 cover download is not asked again for the page's
-    life (review M7): one try, a rendition then the original."""
-    assert answers["failedCover"] == {"drawn": [None, None], "coverDownloads": 2}
+    """A failed 同人誌 cover download is not asked again for a
+    minute (review M7): one try, a rendition then the original; a minute on
+    it is tried again."""
+    assert answers["failedCover"] == {
+        "drawn": [None, None],
+        "coverDownloads": 2,
+        "askedAgain": 2,
+    }
 
 
 def test_room_check(answers):
