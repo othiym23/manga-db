@@ -377,8 +377,9 @@ export function renderDoujinshiCard(row) {
 }
 
 // Adds a cached image to the card once it is read: the cover first, the mark
-// last. A missing image adds nothing, so its place stays empty.
-async function addImage(card, image, className) {
+// last. A missing image adds nothing, so its place stays empty. The 会計
+// board's lines draw theirs with it too (shop-checkout-polish D4).
+export async function addImage(card, image, className) {
   if (!image) return;
   const url = await imageUrl(imageKey(image));
   if (!url) return;

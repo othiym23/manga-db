@@ -5399,6 +5399,12 @@ def test_purchase_list(stack, world, shop_signed_in):
             total=700,
             past_receipt=True,
         )
+        # Loaded from Airtable: no status captured at recording.
+        conn.execute(
+            "DELETE FROM purchase_line_prior_status WHERE purchase_line_id IN "
+            "(SELECT id FROM purchase_line WHERE 購入_id = %s)",
+            (past,),
+        )
         # A receipt with no status, tax, discount or warning: its summary
         # reads the same in both languages (review I1).
         bare = _record(
@@ -5488,7 +5494,9 @@ def test_purchase_list(stack, world, shop_signed_in):
     expect(copy.locator(".price")).to_have_text("¥10,748")
     expect(copy.locator(".discount")).to_have_count(0)
     expect(copy.locator(".isbn")).to_have_text(f"ISBN {_isbn_of(stack, world['a1'])}")
-    expect(copy.locator(".statuses")).to_have_text("記録時 買いたい → 現在 購入済み")
+    # One status line, with no 記録時 or 現在 (shop-checkout-polish: One
+    # status line).
+    expect(copy.locator(".statuses")).to_have_text("買いたい → 購入済み")
     expect(discounted.locator(".title")).to_have_text(f"{TITLE}A 2")
     expect(discounted.locator(".price")).to_have_text("¥1,990")
     expect(discounted.locator(".discount")).to_have_text("割引 −¥1,099")
@@ -5508,15 +5516,25 @@ def test_purchase_list(stack, world, shop_signed_in):
     expect(totals).not_to_contain_text("うち")
     # An open purchase's lines are set off from the list (Gate 4 item 4).
     detail = rows.first.locator(".purchase-detail")
+    # Its lines keep a background of their own, with no border around them,
+    # and 持ち帰り中 and 持ち帰り済み are muted text, not the accent
+    # (shop-checkout-polish: An open purchase without a box; Statuses don't
+    # look like links).
+    home_status = _purchase_row(page, home).locator("summary .status")
     for _, t in _schemes(page):
         _paints(detail, background=t["card"])
         assert rgb(style(detail)["background"]) != rgb(t["bg"])
+        for status in (first.locator(".status"), home_status):
+            _paints(status, color=t["muted"])
+    assert detail.evaluate("(el) => getComputedStyle(el).borderTopWidth") == "0px"
     page.emulate_media(color_scheme="no-preference")
-    # The 2019 one: its line, and both totals.
+    # The 2019 one: its line, and both totals. Its copy had no status at
+    # recording, so only the status now (No status captured at recording).
     lines = lines_of(old)
     expect(lines).to_have_count(1)
     expect(lines.first.locator(".title")).to_have_text(f"{TITLE}B 25.2")
     expect(lines.first.locator(".price")).to_have_text("¥600")
+    expect(lines.first.locator(".statuses")).to_have_text("購入済み")
     totals = old.locator(".purchase-totals")
     expect(totals).to_contain_text("レシートの合計 ¥700")
     expect(totals).to_contain_text("明細から計算 ¥600")
@@ -6313,7 +6331,7 @@ def _assert_board_fits(page, form: str) -> None:
                     .map((el) => el.outerHTML.slice(0, 60));
                   const store = document.querySelector("#board-store")
                     .getBoundingClientRect().width;
-                  const time = document.querySelector("#board [name=purchased_at]")
+                  const time = document.querySelector("#board-when")
                     .getBoundingClientRect();
                   const currency = document.querySelector("#board-currency")
                     .getBoundingClientRect();
@@ -6332,9 +6350,9 @@ def _assert_board_fits(page, form: str) -> None:
             assert out["wide"] == [], (form, width, out)
             # A store name needs most of a row, not a share beside the time.
             assert out["store"] >= 0.6 * out["board"], (form, width, out)
-            # The time sits clear of the currency. On the owner's iPhone it
-            # spilled under it (2026-12-20); desktop WebKit doesn't draw the
-            # native control, so this guards the layout, not the iOS case.
+            # The time sits clear of the currency. On the owner's iPhone the
+            # native control spilled under it (2026-12-20); the board now
+            # shows the time as text (shop-checkout-polish D2), measured here.
             assert out["timeRight"] <= out["currencyLeft"], (form, width, out)
     finally:
         page.set_viewport_size(original)
@@ -6378,11 +6396,39 @@ def test_plan_form(stack, world, shop_signed_in):
     page.click("#cancel-store")
     expect(page.locator("#board-store option:checked")).to_have_text(US_STORE)
 
-    # A plan created at the board.
+    # A plan created at the board, in a sheet over the board, which stays in
+    # place behind it (shop-checkout-polish: The sheet leaves the board in
+    # place), with three lines on the board.
     form = page.locator("#plan-form")
+    sheet = page.locator("#plan-sheet")
     name, rate = form.locator("[name=plan_title]"), form.locator("[name=plan_rate]")
+    page.click("#add-other")
+    page.click("#add-other")
+    expect(page.locator("#board-lines > li")).to_have_count(3)
+    # The line's place on the page, not in the viewport: a new line's focus
+    # may scroll the page meanwhile. A sync's redraw may replace the line
+    # between finding it and measuring it (a detached node measures 0 × 0):
+    # measured again then.
+    first_line = page.locator("#board-lines > li").first
+    place = """(li) => { const r = li.getBoundingClientRect();
+      return li.isConnected && r.width > 0
+        ? [r.left + scrollX, r.top + scrollY, r.width, r.height] : null; }"""
+
+    def placed():
+        for _ in range(20):
+            if (got := first_line.evaluate(place)) is not None:
+                return got
+            page.wait_for_timeout(100)
+        raise AssertionError("the first line was never measured")
+
+    before = placed()
     page.select_option("#board-plan", "new")
     expect(form).to_be_visible()
+    assert sheet.evaluate("(d) => d.open && d.matches(':modal')")
+    assert placed() == before
+    # 「空欄で保存すると削除」 once, for every field it applies to (One
+    # deletion note).
+    expect(form.get_by_text("空欄で保存すると削除")).to_have_count(1)
     page.click("#plan-stores summary")  # opened, so the boxes are measured
     _assert_board_fits(page, "#plan-form")
     page.click("#plan-stores summary")
@@ -6400,9 +6446,6 @@ def test_plan_form(stack, world, shop_signed_in):
     boxes.nth(1).uncheck()
     expect(summary).to_have_text("対象の店：1店")
     boxes.nth(1).check()
-    _from_menu(page, '[data-lang="en"]')
-    expect(summary).to_have_text("Stores it covers: 2 stores")
-    _from_menu(page, '[data-lang="ja"]')
     boxes.nth(0).uncheck()
     boxes.nth(1).uncheck()
     expect(summary).to_have_text("対象の店：なし")
@@ -6412,6 +6455,16 @@ def test_plan_form(stack, world, shop_signed_in):
     expect(form).to_be_hidden()
     expect(plan.locator("option:checked")).to_have_text(f"{PLAN} (10%)")
     expect(percent).to_have_value("10")
+    # The summary in English: the menu is behind the sheet, so the language
+    # is changed with the sheet closed.
+    _from_menu(page, '[data-lang="en"]')
+    page.click("#edit-plan")
+    expect(summary).to_have_text("Stores it covers: 1 store")
+    form.locator("#plan-stores input[type=checkbox]:not(:checked)").first.check()
+    expect(summary).to_have_text("Stores it covers: 2 stores")
+    page.click("#cancel-plan")
+    expect(form).to_be_hidden()
+    _from_menu(page, '[data-lang="ja"]')
 
     # A plan's rate set: the old card, with no rate, chosen and edited; its
     # member number too (purchase-transaction-number D6), saved cleaned.
@@ -6419,6 +6472,19 @@ def test_plan_form(stack, world, shop_signed_in):
     expect(percent).to_have_value("")
     member = page.locator("#board-member")
     expect(member).to_be_hidden()
+    # Closing keeps the board: a typed total stays through 「キャンセル」 and
+    # the dismiss gesture (Escape).
+    page.fill("#receipt", "1000")
+    for close in ("cancel", "escape"):
+        page.click("#edit-plan")
+        expect(form).to_be_visible()
+        if close == "cancel":
+            page.click("#cancel-plan")
+        else:
+            page.keyboard.press("Escape")
+        expect(form).to_be_hidden()
+        assert not sheet.evaluate("(d) => d.open")
+        expect(page.locator("#receipt")).to_have_value(re.compile(r"1,000"))
     page.click("#edit-plan")
     expect(name).to_have_value(OLD_CARD)
     expect(rate).to_have_value("")
@@ -6645,10 +6711,15 @@ def test_plan_fees(stack, world, shop_signed_in):
             f"{_slash(day(-400))}〜{_slash(day(-35))}　$52.00",
         ]
     )
+    # The menu is behind the sheet: the language is changed with it closed.
+    page.click("#cancel-plan")
     _from_menu(page, '[data-lang="en"]')
+    page.click("#edit-plan")
     expect(status).to_have_text(f"Valid until {_slash(day(330))}")
     expect(rows.nth(0).locator("button.change")).to_have_text("Change")
+    page.click("#cancel-plan")
     _from_menu(page, '[data-lang="ja"]')
+    page.click("#edit-plan")
 
     # A mistaken period edited: $52.00 to $25.00. The form, with a row in
     # fields, fits a phone.
@@ -6780,6 +6851,148 @@ def test_plan_fees(stack, world, shop_signed_in):
     page.click("#save-plan")
     expect(form).to_be_hidden()
     assert _fees(stack, none) == [(today, _year_on(today), "jpy", Decimal("1000.00"))]
+
+
+# A phone (shop-checkout-polish), and the board's 日時 at a store in Japan.
+PHONE = {"width": 390, "height": 844}
+BOARD_OPENED = datetime(2026, 12, 24, 22, 21, 11, tzinfo=ZoneInfo("Asia/Tokyo"))
+
+
+def test_board_reads_at_a_glance(
+    stack, world, shop_signed_in, shop_aal2_context, webkit
+):
+    """The 会計 board at 390 px (spec client/shopping-pwa: The 会計 board reads
+    at a glance): レシート番号 beside 割引プラン, 日時 as text in the app's
+    language with the picker behind it, 「編集」 only with a saved plan, a
+    copy's line drawn like its card, an ISBN-only line with Amazon's cover,
+    and 「カゴから外す」 as an outlined button."""
+    page = shop_signed_in
+    with psycopg.connect(stack["dsn"]) as conn:
+        (program,) = conn.execute(
+            "INSERT INTO discount_program (name) VALUES (%s) RETURNING id", (PLAN,)
+        ).fetchone()
+        # 著作 A vol 1: a stored 書影 and シリーズ 一's 結合商標.
+        conn.execute(
+            "UPDATE 個別資料 SET status = 'in cart' WHERE id = %s", (world["a1"],)
+        )
+    page.set_viewport_size(PHONE)
+    _fresh(page)
+    expect(_card(page, world["a1"])).to_have_attribute("data-status", "in cart")
+    _open_board(page)
+    _scan_to_board(page, UNTRACKED)
+    page.select_option("#board-store", label=STORE)
+
+    # Receipt number and plan share a row, as 日時 and 通貨 do.
+    boxes = page.evaluate(
+        """() => Object.fromEntries(
+          [["number", ".board-head label.receipt-number"], ["plan", ".board-head .plan"],
+           ["when", ".board-head > .when"], ["currency", "#board-currency"]]
+            .map(([k, sel]) => {
+              const r = document.querySelector(sel).getBoundingClientRect();
+              return [k, {top: r.top, bottom: r.bottom, left: r.left, right: r.right}];
+            }))"""
+    )
+
+    def one_row(a, b):
+        return (
+            a["top"] < b["bottom"]
+            and b["top"] < a["bottom"]
+            and a["right"] <= b["left"]
+        )
+
+    assert one_row(boxes["when"], boxes["currency"]), boxes
+    assert one_row(boxes["number"], boxes["plan"]), boxes
+
+    # No plan, no 編集; a saved plan chosen shows it, enabled.
+    edit = page.locator("#edit-plan")
+    page.select_option("#board-plan", "")
+    expect(edit).to_be_hidden()
+    page.select_option("#board-plan", str(program))
+    expect(edit).to_be_visible()
+    expect(edit).to_be_enabled()
+    page.select_option("#board-plan", "")
+    expect(edit).to_be_hidden()
+
+    # A line reads like a card: the stored 書影 (not Amazon's image) and the
+    # 結合商標, the title above the ISBN, in smaller and lighter type.
+    line = _board_line(page, world["a1"])
+    cover, mark = line.locator("img.cover"), line.locator("img.mark")
+    expect(cover).to_have_count(1)
+    expect(mark).to_have_count(1)
+    expect(cover).to_have_attribute("src", re.compile(r"^blob:"))
+    expect(line.locator(".amazon-tag")).to_have_count(0)
+    expect(mark).to_have_attribute("src", re.compile(r"^blob:"))
+    type_ = line.evaluate(
+        """(li) => Object.fromEntries([".title", ".isbn"].map((sel) => {
+          const el = li.querySelector(sel);
+          const s = getComputedStyle(el);
+          return [sel, {top: el.getBoundingClientRect().top,
+                        size: parseFloat(s.fontSize), weight: Number(s.fontWeight)}];
+        }))"""
+    )
+    assert type_[".title"]["top"] < type_[".isbn"]["top"], type_
+    assert type_[".isbn"]["size"] < type_[".title"]["size"], type_
+    assert type_[".isbn"]["weight"] < type_[".title"]["weight"], type_
+
+    # An ISBN-only line the device has no 書影 for keeps Amazon's cover.
+    isbn_line = page.locator(f'#board-lines li[data-isbn="{UNTRACKED}"]')
+    expect(isbn_line.locator(".cover img")).to_have_attribute(
+        "src", _amazon_url(UNTRACKED)
+    )
+
+    # The remove button: a visible border, and no underline.
+    remove = line.locator("button.remove")
+    expect(remove).to_have_text("カゴから外す")
+    drawn = remove.evaluate(
+        """(b) => { const s = getComputedStyle(b);
+          return [parseFloat(s.borderTopWidth), s.borderTopStyle, s.textDecorationLine]; }"""
+    )
+    assert drawn[0] > 0 and drawn[1] != "none" and drawn[2] == "none", drawn
+
+    # A time chosen in the picker (here set on the input it opens): the text
+    # follows, and the purchase is recorded at that time on the store's clock.
+    when = page.locator("#board-when")
+    page.click("#board-when")  # showPicker, or the input focused: no error
+    page.keyboard.press("Escape")
+    expect(page.locator("#message")).to_be_hidden()
+    page.locator("#board [name=purchased_at]").evaluate(
+        """(el) => { el.value = "2026-12-23T18:05";
+          el.dispatchEvent(new Event("input", {bubbles: true}));
+          el.dispatchEvent(new Event("change", {bubbles: true})); }"""
+    )
+    expect(when).to_have_text("12月23日（水）18:05")
+    page.click("#board button[type=submit]")
+    expect(page.locator("#board-recorded")).to_be_visible()
+    _await_status(page, stack, world["a1"], "purchased")
+    with psycopg.connect(stack["dsn"]) as conn:
+        (at,) = conn.execute(
+            "SELECT b.purchased_at FROM 購入 AS b JOIN 小売店 AS s ON s.id = b.小売店_id "
+            "WHERE s.english_name = %s",
+            (STORE,),
+        ).fetchone()
+    assert at == datetime(2026, 12, 23, 18, 5, tzinfo=ZoneInfo("Asia/Tokyo")), at
+
+    # The date reads in the app's language: the board opened on 2026-12-24 at
+    # 22:21:11 at the store in Japan. Its own context, so the fixed clock
+    # stays out of the shared one; it never refreshes the shared session.
+    context = _shop_context(
+        webkit, stack, storage_state=shop_aal2_context.storage_state(), viewport=PHONE
+    )
+    try:
+        clocked = context.new_page()
+        clocked.goto(SHOP)
+        _app_shown(clocked)
+        expect(_card(clocked, world["d"])).to_be_visible()
+        _open_board(clocked)
+        context.route("**/auth/v1/token**", lambda route: route.abort())
+        clocked.clock.set_fixed_time(BOARD_OPENED)
+        clocked.select_option("#board-store", label=STORE)
+        shown = clocked.locator("#board-when")
+        expect(shown).to_have_text("12月24日（木）22:21")
+        _from_menu(clocked, '[data-lang="en"]')
+        expect(shown).to_have_text("Thu, Dec 24, 10:21 PM")
+    finally:
+        context.close()
 
 
 def test_checkout_remove_line(stack, world, shop_signed_in):

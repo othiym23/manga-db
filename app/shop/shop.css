@@ -297,7 +297,7 @@ nav {
 }
 
 /* Every button is one control high whatever its label, which never breaks
-   (D9, D14): no per-control size, except the 会計 board's lone remove link
+   (D9, D14): no per-control size, except the 会計 board's 「カゴから外す」
    and 購入を記録 (pwa-theme-and-icons), each alone on its row. */
 button {
   display: inline-flex;
@@ -944,7 +944,8 @@ select {
 
 /* The store gets a row of its own, so its name reads whole; the time and the
    currency share the next (owner, 2026-12-20). */
-.board-head > label {
+.board-head > label,
+.board-head > .when {
   min-width: 0;
 }
 
@@ -953,27 +954,36 @@ select {
 }
 
 .board-head select,
-.board-head input {
+.board-head input:not(.visually-hidden) {
   width: 100%;
 }
 
-/* The time takes its content's width, not the whole column, and never more
-   than the column: iOS draws datetime-local as a native control whose
-   intrinsic width ignores width: 100% and spilled under the currency
-   (owner's iPhone, 2026-12-20). Without its native look it sizes like a text
-   field, left-aligned. */
-.board-head input[type="datetime-local"] {
-  -webkit-appearance: none;
-  appearance: none;
-  justify-self: start;
-  width: auto;
-  min-width: 0;
-  max-width: 100%;
-  text-align: start;
+/* 「日時」 as text drawn like a field (shop-checkout-polish D2), over the
+   hidden native input whose picker a tap opens: its caption above, as the
+   other fields have, and never wider than its column. */
+.board-head > .when {
+  position: relative;
+  display: grid;
+  gap: 0.25rem;
 }
 
-.board-head input[type="datetime-local"]::-webkit-date-and-time-value {
-  text-align: start;
+#board-when {
+  display: flex;
+  align-items: center;
+  min-height: var(--control-height);
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--card);
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+#board-when[aria-invalid="true"] {
+  border-color: var(--error);
 }
 
 .board-head span,
@@ -983,11 +993,27 @@ select {
   font-size: 0.85rem;
 }
 
-/* The receipt's number takes a row of its own under the time and currency:
-   a third control in their row would squeeze the time on a phone
-   (purchase-transaction-number D3). */
-.board-head > label.receipt-number {
+/* The receipt's number and the plan share the row under the time and
+   currency (shop-checkout-polish D1): a third control in the time's row
+   would squeeze it on a phone (purchase-transaction-number D3). Below
+   360 px a plan's name and 「編集」 don't fit in half the row, so they
+   stack. */
+.board-head > .pair {
   grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 0.5rem;
+  align-items: end;
+}
+
+.board-head .pair > label {
+  min-width: 0;
+}
+
+@media (max-width: 359px) {
+  .board-head > .pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 /* The plan's member number, muted, under the plan (purchase-transaction-number
@@ -1023,9 +1049,10 @@ select {
   margin: 0;
 }
 
-/* 「割引プラン」 takes the row under the store, time and currency. */
+/* 「割引プラン」 and 「編集」, shown only while a saved plan is chosen
+   (shop-checkout-polish D3). */
 .board-head .plan {
-  grid-column: 1 / -1;
+  min-width: 0;
   display: flex;
   gap: 0.5rem;
   align-items: end;
@@ -1047,14 +1074,38 @@ select {
   border-radius: 0.5rem;
 }
 
+/* The plan form's sheet (shop-checkout-polish D6): modal over the board,
+   bordered and rounded as 「購入済みにする」's, as wide as the screen less
+   1 rem on a phone, and scrolling within the visible viewport (app.js sets
+   its top margin and height to the visual viewport's while the keyboard is
+   up). */
+#plan-sheet {
+  box-sizing: border-box;
+  width: min(32rem, calc(100vw - 1rem));
+  max-width: none;
+  max-height: calc(100dvh - 1rem);
+  margin: 0.5rem auto auto;
+  padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--muted);
+  border-radius: 0.5rem;
+  background: var(--card);
+  color: var(--text);
+}
+
 #plan-form {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 0.5rem;
   margin: 0;
-  padding: 0.6rem;
-  border: 1px solid var(--muted);
-  border-radius: 0.5rem;
+  padding: 0.75rem;
+  border: 0;
+}
+
+#plan-form legend {
+  padding: 0 0 0.25rem;
+  font-weight: 700;
 }
 
 #plan-form .stores,
@@ -1093,6 +1144,11 @@ select {
 #plan-form p {
   margin: 0;
   color: var(--error);
+}
+
+#plan-form p.hint {
+  color: var(--muted);
+  font-size: 0.85rem;
 }
 
 #plan-form label {
@@ -1270,18 +1326,26 @@ select {
 }
 
 /* 「複本」: a hint that this volume is owned or already on the receipt. */
-#board-lines .mark {
+#board-lines p.mark {
   color: var(--accent-text);
   font-size: 0.85rem;
   font-weight: 700;
 }
 
-/* Amazon's cover in a fixed box on the right (D27), which a missing or
-   placeholder cover leaves empty, moving nothing; シリーズ新刊 or 新規 under
-   the ISBN, which is never broken mid-number. */
+/* As a list card (shop-checkout-polish D4): the cover first, in a fixed
+   box a missing or placeholder cover leaves empty, moving nothing; then the
+   title, the ISBN (never broken mid-number) and シリーズ新刊 or 新規; the
+   結合商標 last. */
 #board-lines .body {
   grid-column: 1 / -1;
-  display: flow-root;
+  display: flex;
+  gap: 0.6rem;
+  align-items: flex-start;
+}
+
+#board-lines .body > .text {
+  flex: 1;
+  min-width: 0;
 }
 
 /* Identifiers never break (ui-audit-rules D3). */
@@ -1297,17 +1361,46 @@ select {
   font-variant-numeric: tabular-nums;
 }
 
-#board-lines .cover {
-  float: right;
+#board-lines div.cover {
+  flex: none;
   width: 40px;
   height: 57px;
-  margin-left: 0.5rem;
 }
 
-#board-lines .cover img {
+#board-lines div.cover img {
   display: block;
   width: 100%;
   height: 100%;
+  object-fit: contain;
+}
+
+#board-lines .cover-box {
+  flex: none;
+  width: 40px;
+}
+
+#board-lines img.cover {
+  flex: none;
+  display: block;
+  width: 40px;
+  border-radius: 4px;
+}
+
+#board-lines .amazon-tag {
+  margin: 0.15rem 0 0;
+  line-height: 0;
+}
+
+#board-lines img.amazon-mark {
+  display: block;
+  width: 16px;
+  height: 16px;
+}
+
+#board-lines img.mark {
+  flex: none;
+  height: 40px;
+  max-width: 5rem;
   object-fit: contain;
 }
 
@@ -1322,6 +1415,14 @@ select {
 #lines-sum {
   font-family: ui-monospace, "SF Mono", Menlo, monospace;
   font-weight: 600;
+}
+
+/* The ISBN under the title, smaller and lighter: the title is read first,
+   as on a card (shop-checkout-polish D4). */
+#board-lines .isbn {
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: normal;
 }
 
 #board input.money,
@@ -1387,16 +1488,14 @@ select {
   align-items: center;
 }
 
+/* 「カゴから外す」: the plain outlined button, small, at the line's 32 px
+   (shop-checkout-polish D5). */
 #board-lines button.remove {
   grid-column: 1 / -1;
   justify-self: start;
   min-height: 32px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--muted);
+  padding: 0 0.75rem;
   font-size: 0.85rem;
-  text-decoration: underline;
 }
 
 #board-totals {
@@ -2088,7 +2187,12 @@ details[open] > summary.section-head::before {
   color: var(--muted);
 }
 
-#purchase-list .status,
+/* 持ち帰り中 and 持ち帰り済み read as text, muted as the tax and discount
+   beside them (shop-checkout-polish D7). */
+#purchase-list .status {
+  color: var(--muted);
+}
+
 #purchase-list .mark {
   color: var(--accent-text);
 }
@@ -2105,12 +2209,12 @@ details[open] > summary.section-head::before {
   padding: 0 0 0.6rem;
 }
 
-/* An open purchase's lines, set off from the list (Gate 4 changes). */
+/* An open purchase's lines, set off from the list by a background of their
+   own, with no border (Gate 4 changes; shop-checkout-polish D7). */
 #purchase-list .purchase-detail {
   margin: 0 0 0.75rem;
   padding: 0.25rem 0.75rem 0.5rem;
   background: var(--card);
-  border: 1px solid var(--line);
   border-radius: var(--control-radius);
 }
 

@@ -13,7 +13,6 @@ export const LABELS = {
     noPurchases: "記録された購入はありません",
     totalDiffers: "明細の合計と違います",
     derivedTotal: "明細から計算",
-    atRecording: "記録時",
     settledAmount: "決済額",
     "purchaseMark.refused": "要確認",
     "purchaseMark.queued": "送信待ち",
@@ -118,6 +117,9 @@ export const LABELS = {
     confirmSignOut:
       "未送信の変更が {n} 件あります。端末に残り、次のサインイン後に送信されます。サインアウトしますか？",
     purchasedAt: "日時",
+    // The board's 日時 as text (shop-checkout-polish D2): the month, day,
+    // weekday and time are Intl's, in the app's language.
+    boardWhen: "{month}月{day}日（{weekday}）{time}",
     receiptNumber: "レシート番号（任意）",
     chooseStore: "小売店を選んでください",
     newStore: "新しい店…",
@@ -160,7 +162,8 @@ export const LABELS = {
     planRateRange: "割引率は0より大きく100以下にしてください",
     planOffline: "保存にはネットワークが必要です",
     memberNumber: "会員番号（任意）",
-    memberNumberHint: "空欄で保存すると削除",
+    // The plan form's one note (shop-checkout-polish D6).
+    planBlankDeletes: "空欄で保存すると削除",
     memberNumberShort: "会員番号",
     planNotes: "メモ（任意）",
     planFees: "会費",
@@ -392,7 +395,6 @@ export const LABELS = {
     noPurchases: "No purchases recorded",
     totalDiffers: "Differs from the lines' total",
     derivedTotal: "From the lines",
-    atRecording: "When recorded",
     settledAmount: "Settled",
     "purchaseMark.refused": "Needs attention",
     "purchaseMark.queued": "Waiting to send",
@@ -493,6 +495,8 @@ export const LABELS = {
     confirmSignOut:
       "{n} changes are not sent yet. They stay on this device and are sent after the next sign-in. Sign out?",
     purchasedAt: "Date and time",
+    // The board's 日時 as text (shop-checkout-polish D2).
+    boardWhen: "{weekday}, {month} {day}, {time}",
     receiptNumber: "Receipt no. (optional)",
     chooseStore: "Choose a store",
     newStore: "New store…",
@@ -535,7 +539,8 @@ export const LABELS = {
     planRateRange: "The rate is above 0 and up to 100",
     planOffline: "Saving needs the network",
     memberNumber: "Member no. (optional)",
-    memberNumberHint: "Saved blank, it is removed",
+    // The plan form's one note (shop-checkout-polish D6).
+    planBlankDeletes: "Fields left blank are removed when saved",
     memberNumberShort: "Member no.",
     planNotes: "Notes (optional)",
     planFees: "Fees",
@@ -761,6 +766,41 @@ export function setLang(value) {
 // the table is visible rather than blank.
 export function t(key) {
   return LABELS[lang][key] ?? key;
+}
+
+// A datetime-local value (YYYY-MM-DDTHH:MM, seconds optional) as the 会計
+// board shows it (shop-checkout-polish D2): boardWhen filled with Intl's
+// month, day, weekday and time in the current language, to the minute:
+// 「12月24日（木）22:21」 or "Thu, Dec 24, 10:21 PM". The value is already the
+// store's wall time, so its parts are read as UTC, which keeps them as they
+// are; "" for a value that can't be read.
+const WALL_TIME = /^([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2})/;
+
+export function boardWhenText(value) {
+  const m = WALL_TIME.exec(String(value ?? ""));
+  if (!m) return "";
+  const [year, month, day, hour, minute] = m.slice(1).map(Number);
+  const at = new Date(Date.UTC(year, month - 1, day, hour, minute));
+  if (Number.isNaN(at.getTime())) return "";
+  const en = lang === "en";
+  const parts = {};
+  const format = new Intl.DateTimeFormat(en ? "en-US" : "ja-JP", {
+    timeZone: "UTC",
+    month: en ? "short" : "numeric",
+    day: "numeric",
+    weekday: "short",
+    hour: "numeric",
+    minute: "2-digit",
+    hourCycle: en ? "h12" : "h23",
+  });
+  for (const part of format.formatToParts(at)) parts[part.type] = part.value;
+  // Joined with plain spaces: Intl puts a narrow no-break space before PM.
+  const time = en ? `${parts.hour}:${parts.minute} ${parts.dayPeriod}` : `${hour}:${parts.minute}`;
+  return t("boardWhen")
+    .replace("{month}", en ? parts.month : String(month))
+    .replace("{day}", String(day))
+    .replace("{weekday}", parts.weekday)
+    .replace("{time}", time);
 }
 
 // Fills [data-i18n] (text), [data-i18n-label] (aria-label),

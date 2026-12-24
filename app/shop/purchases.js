@@ -261,12 +261,12 @@ function lineNode(line, currency) {
   }
   li.append(price);
   if (line.isbn) li.append(element("p", "isbn", `${t("isbn")} ${line.isbn}`));
+  // The status at recording and the status now, one muted line with no
+  // labels (「買いたい → 購入済み」), or the status now alone when none was
+  // captured at recording (shop-checkout-polish D7).
   if (line.kind === "copy" && line.status != null) {
-    const now = `${t("nowStatus")} ${statusLabel(line.status)}`;
-    const text =
-      line.prior_status == null
-        ? now
-        : `${t("atRecording")} ${statusLabel(line.prior_status)} → ${now}`;
+    const now = statusLabel(line.status);
+    const text = line.prior_status == null ? now : `${statusLabel(line.prior_status)} → ${now}`;
     li.append(element("p", "statuses", text));
   }
   return li;

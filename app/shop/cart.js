@@ -34,10 +34,11 @@
 // the owner chose; each line's discount is an amount (discount-plan D3, D4).
 import { coverNode } from "./adds.js";
 import { db, REQUEST_TIMEOUT_MS, timed } from "./auth.js";
-import { refreshSources, snapshot } from "./cache.js";
-import { applyLabels, t } from "./i18n.js";
+import { amazonOf, coverOf, markOf, refreshSources, snapshot } from "./cache.js";
+import { applyLabels, boardWhenText, t } from "./i18n.js";
 import { all, del, get, put, tx } from "./idb.js";
 import {
+  addImage,
   compareRows,
   issueCode,
   sameStore,
@@ -494,7 +495,8 @@ function applyStoreDefaults() {
   }
   const percent = form.querySelector("#discount-all input[name=discount_all_percent]");
   if (!touched(percent)) percent.value = planRate(form.plan.value);
-  document.getElementById("edit-plan").disabled = !/^[0-9]+$/.test(form.plan.value);
+  // Shown only while a saved plan is chosen (shop-checkout-polish D3).
+  document.getElementById("edit-plan").hidden = !/^[0-9]+$/.test(form.plan.value);
   // The plan's member number under the plan, so it is told from the
   // receipt's (purchase-transaction-number D6).
   const member = planMember(form.plan.value);
@@ -878,6 +880,26 @@ function byPlaced(a, b) {
   return a.at < b.at ? -1 : 1;
 }
 
+// A board line's cover and 結合商標, chosen and drawn as a list card's
+// (lists.js renderCard; shop-checkout-polish D4): the stored 書影, else
+// Amazon's image, from the device's cache, and the mark last. An image not
+// cached yet is added by a later draw (the list is drawn again once images
+// are saved); `cover` false leaves an ISBN-only line's Amazon cover.
+async function lineImages(li, row, cover = true) {
+  if (!row || li.dataset.drawing) return;
+  const body = li.querySelector(".body");
+  const needCover = cover && !body.querySelector(":scope > img.cover, :scope > .cover-box");
+  const needMark = !body.querySelector(":scope > img.mark");
+  if (!needCover && !needMark) return;
+  li.dataset.drawing = "1";
+  try {
+    if (needCover) await addImage(body, coverOf(row) ?? amazonOf(row), "cover");
+    if (needMark) await addImage(body, markOf(row), "mark");
+  } finally {
+    delete li.dataset.drawing;
+  }
+}
+
 // The board's lines are the copies `in cart` (`copies`), the 同人誌 copies
 // `in cart` (`doujinshi`), the ISBN-only lines (`isbnLines`, from boardIsbns)
 // and the uncatalogued lines (`others`, from boardOthers), all in one order:
@@ -920,6 +942,13 @@ export function renderBoard(
     ...copies.filter((row) => row.status === IN_CART).sort(compareRows("used")),
     ...doujinshi.filter((row) => row.status === IN_CART),
   ];
+  const byId = new Map(rows.map((row) => [String(row["個別資料_id"]), row]));
+  // A copy with the ISBN whose 書影 or 結合商標 the device has, for an
+  // ISBN-only line (D4).
+  const stored = (isbn) =>
+    copies.find(
+      (row) => String(row.isbn ?? "").replace(/-/g, "") === isbn && (row.cover_path || row.mark_path),
+    );
   const copyLine = (row) => {
     const li = template.cloneNode(true);
     li.dataset.copyId = row["個別資料_id"];
@@ -934,15 +963,16 @@ export function renderBoard(
     const isbn = li.querySelector(".isbn");
     if (row.isbn) {
       isbn.textContent = row.isbn.replace(/-/g, "");
-      li.querySelector(".body").prepend(coverNode(isbn.textContent)); // D30
     } else if (issueCode(row)) {
       isbn.textContent = issueCode(row); // a magazine issue: no cover
     } else isbn.remove();
     li.querySelector(".other").remove();
     return li;
   };
-  // An ISBN-only line: Amazon's cover, then its title, ISBN and label, which
-  // describeIsbnLines writes on every draw (D27).
+  // An ISBN-only line: its cover, then its title, ISBN and label, which
+  // describeIsbnLines writes on every draw (D27). The cover is the stored
+  // 書影 of a copy with the ISBN when the device has one (lineImages), else
+  // Amazon's, fetched online (shop-checkout-polish D4).
   // A magazine issue's line (shop-magazines D11) is drawn as one, by its
   // code, with no cover.
   const isbnLine = ({ key, isbn, jan, label }) => {
@@ -953,7 +983,7 @@ export function renderBoard(
       li.dataset.label = label ?? "";
     } else {
       li.dataset.isbn = isbn;
-      li.querySelector(".body").prepend(coverNode(isbn));
+      if (!stored(isbn)?.cover_path) li.querySelector(".body").prepend(coverNode(isbn));
     }
     li.querySelector(".isbn").textContent = jan ?? isbn;
     li.querySelector(".other").remove();
@@ -1008,6 +1038,13 @@ export function renderBoard(
   keptKeys.clear();
   markDuplicates(lines, owned);
   describeIsbnLines(lines, facts);
+  for (const li of lines) {
+    if (li.dataset.copyId) lineImages(li, byId.get(li.dataset.copyId));
+    else if (li.dataset.isbn) {
+      const row = stored(li.dataset.isbn);
+      if (row) lineImages(li, row, Boolean(row.cover_path));
+    }
+  }
   applyLabels(list);
   renderNotice();
   document.getElementById("board-empty").hidden = lines.length > 0;
@@ -1211,6 +1248,7 @@ export function refreshBoard() {
   for (const input of [form.purchased_at, form.store_transaction_id]) {
     input.setAttribute("aria-invalid", String(invalid.includes(input)));
   }
+  showBoardWhen();
   const { currency } = sum;
   const net = boardTotal(sum.lines, null, false, currency);
   const total = boardTotal(sum.lines, sum.tax, sum.pricesExcludeTax, currency);
@@ -1221,6 +1259,27 @@ export function refreshBoard() {
     (total === null ? ` + ${t("taxUnentered")}` : "");
   form.querySelector("button[type=submit]").disabled = board === null;
   keepBoard();
+}
+
+// 「日時」 as text in the app's language, to the minute, from the hidden
+// input's value, and marked as the input is (shop-checkout-polish D2).
+// Written again when the language changes.
+export function showBoardWhen() {
+  const input = boardForm().purchased_at;
+  const text = document.getElementById("board-when");
+  text.textContent = boardWhenText(input.value);
+  text.setAttribute("aria-invalid", input.getAttribute("aria-invalid") ?? "false");
+}
+
+// A tap on 「日時」 opens the hidden input's picker (Safari 16.4 and later),
+// else focuses the input, which opens it on iOS (D2).
+export function pickBoardTime() {
+  const input = boardForm().purchased_at;
+  try {
+    input.showPicker();
+  } catch {
+    input.focus();
+  }
 }
 
 // A money field, once left: shown as ¥1,430 or $87.93 when it can be read.
@@ -1280,6 +1339,7 @@ const PLAN_SOURCES = [
 export const NEW_PLAN = "new";
 
 const planForm = () => document.getElementById("plan-form");
+const planSheet = () => document.getElementById("plan-sheet");
 const planField = (name) => planForm().querySelector(`[name=${name}]`);
 
 // Shows the form's message (an i18n key), or none.
@@ -1564,14 +1624,15 @@ export function openPlanForm(id) {
   showPlanStores();
   for (const name of ["plan_title", "plan_rate"]) planField(name).removeAttribute("aria-invalid");
   planMessage(null);
-  box.hidden = false;
+  // A sheet over the board, which stays in place (shop-checkout-polish D6).
+  if (!planSheet().open) planSheet().showModal();
   planField("plan_title").focus();
 }
 
 // Closes the form; the plan menu shows the plan chosen before 「新しいプラン…」.
 export function closePlanForm() {
   const menu = boardForm().plan;
-  planForm().hidden = true;
+  if (planSheet().open) planSheet().close();
   planMessage(null);
   if (menu.value === NEW_PLAN) menu.value = menu.dataset.before ?? "";
   refreshBoard();

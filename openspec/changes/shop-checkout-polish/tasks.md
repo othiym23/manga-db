@@ -13,7 +13,7 @@ No migration, no NDL request.
 
 ## 2. Implementation (red first)
 
-- [ ] 2.1 **Stack tests, red.** Extend the existing tests rather than building
+- [x] 2.1 **Stack tests, red.** Extend the existing tests rather than building
       new worlds, in `tests/deploy/test_shop_stack.py`, WebKit:
   - **The board (390×844):** a new `test_board_reads_at_a_glance`, one world:
     "Receipt number and plan share a row" (bounding boxes), "The date reads in
@@ -36,7 +36,7 @@ No migration, no NDL request.
   Run the file's changed tests alone (`-k`, `-n 1 --dist loadfile`): each fails
   on today's markup.
 
-- [ ] 2.2 **The board (D1–D5).**
+- [x] 2.2 **The board (D1–D5).**
   - `index.html`: the board head's grid, the 日時 text, no `step`, the line
     template's order.
   - `shop.css`: the rows, the line type, the remove button.
@@ -48,15 +48,15 @@ No migration, no NDL request.
   - Red check: disable only the stored-書影 choice for board lines (Amazon
     always), marked `// DISABLED FOR RED CHECK`; see "A line reads like a card"
     fail; restore it, and grep for the marker.
-- [ ] 2.3 **The plan sheet (D6).** `#plan-form` into `<dialog id="plan-sheet">`;
+- [x] 2.3 **The plan sheet (D6).** `#plan-form` into `<dialog id="plan-sheet">`;
       open and close in `cart.js`; one `planBlankDeletes` note, in ja and en;
       the `visualViewport` scroll. `test_plan_form` passes, as does the rest of
       the file's plan tests (`test_plan_fees`).
-- [ ] 2.4 **The purchase list (D7).** `shop.css` status colour and detail
+- [x] 2.4 **The purchase list (D7).** `shop.css` status colour and detail
       border; `purchases.js` the trail; remove the unused `atRecording` and
       `nowStatus` keys. `test_purchase_list` passes.
-- [ ] 2.5 `mise run shop:version`. Post the new and changed labels to #423 (the
-      dispatching session, from the report: no GitHub request from an
+- [ ] 2.5 `mise run shop:version` (done). Post the new and changed labels to
+      #423 (the dispatching session, from the report: no GitHub request from an
       implementer).
 
 ## 3. Verify

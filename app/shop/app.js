@@ -67,9 +67,11 @@ import {
   NEW_PLAN,
   NEW_STORE,
   openPlanForm,
+  pickBoardTime,
   placeBoardLines,
   showPlanFeeStatus,
   showPlanLapsed,
+  showBoardWhen,
   showPlanStores,
   prefillBoard,
   purchaseSummary,
@@ -199,6 +201,7 @@ function relabel() {
   showPlanStores();
   showPlanFeeStatus();
   showPlanLapsed();
+  showBoardWhen();
   renderMessage();
   renderImages();
   renderStorage();
@@ -805,9 +808,36 @@ $("#board-plan").addEventListener("change", (event) => {
     return;
   }
   menu.dataset.before = menu.value;
-  if (!$("#plan-form").hidden) closePlanForm();
+  if ($("#plan-sheet").open) closePlanForm();
 });
 $("#edit-plan").addEventListener("click", () => openPlanForm($("#board-plan").value));
+// The sheet's dismiss gesture and Escape are 「キャンセル」 (shop-checkout-polish
+// D6): the board keeps what was typed on it.
+$("#plan-sheet").addEventListener("cancel", (event) => {
+  event.preventDefault();
+  closePlanForm();
+});
+// While the keyboard is up, the sheet fits the visible viewport, and the
+// focused field (and the open 対象の店 list) stay above the keyboard (D6).
+function keepSheetFieldShown() {
+  const sheet = $("#plan-sheet");
+  if (!sheet.open) return;
+  const view = window.visualViewport;
+  if (view) {
+    sheet.style.marginTop = `calc(${view.offsetTop}px + 0.5rem)`;
+    sheet.style.maxHeight = `calc(${view.height}px - 1rem)`;
+  }
+  const field = document.activeElement;
+  if (!field || !sheet.contains(field)) return;
+  const stores = $("#plan-stores");
+  if (stores.open && stores.contains(field)) stores.scrollIntoView({ block: "nearest" });
+  field.scrollIntoView({ block: "nearest" });
+}
+window.visualViewport?.addEventListener("resize", keepSheetFieldShown);
+$("#plan-sheet").addEventListener("focusin", () => requestAnimationFrame(keepSheetFieldShown));
+$("#plan-stores").addEventListener("toggle", () => requestAnimationFrame(keepSheetFieldShown));
+// 「日時」: a tap opens the picker (D2).
+$("#board-when").addEventListener("click", pickBoardTime);
 
 let savingPlan = false;
 async function savePlanFromBoard() {
