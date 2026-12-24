@@ -43,6 +43,10 @@ def test_settle_real_cases(given, expected):
         ("大友克洋", "オオトモカツヒロ", "OTOMO Katsuhiro"),
         ("大沢やよい", "オオサワヤヨイ", "OHSAWA Yayoi"),
         ("あらゐけいいち", "アラヰケイイチ", "ARAWI Keiichi"),
+        # The artist's own spelling: ヅ as "du" (the ヨミ is normalized to ズ).
+        ("いづみやおとは", "イヅミヤオトハ", "IDUMIYA Otoha"),
+        # A macron in the surname (the owner's ŌTSUKI): still SURNAME Given.
+        ("大槻弘子", "オオツキヒロコ", "ŌTSUKI Hiroko"),
     ],
 )
 def test_folded_surname_splits(given):
