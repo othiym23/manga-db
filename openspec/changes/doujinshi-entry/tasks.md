@@ -22,16 +22,16 @@ two (8–11) starts from `main` after it.
 
 ## Part two: the cover photo
 
-- [ ] 2.1 `attach_doujinshi_cover`, with pgTAP 441 (plan Task 8)
-- [ ] 2.2 IndexedDB version 2 with `photos`, and the photo's reduction, with the
+- [x] 2.1 `attach_doujinshi_cover`, with pgTAP 441 (plan Task 8)
+- [x] 2.2 IndexedDB version 2 with `photos`, and the photo's reduction, with the
       captured Storage reply (plan Task 9)
-- [ ] 2.3 The photo in the form, the blur, and the queued upload (plan Task 10)
-- [ ] 2.4 Deploy step 30 (part two), every check, and the part-two PR (plan
+- [x] 2.3 The photo in the form, the blur, and the queued upload (plan Task 10)
+- [x] 2.4 Deploy step 36 (part two), every check, and the part-two PR (plan
       Task 11)
 
 ## Verification, Gate 4 and archive
 
-- [ ] 3.1 Every check and the scenario → test map in each PR (plan Task 12)
+- [x] 3.1 Every check and the scenario → test map in each PR (plan Task 12)
 - [ ] 3.2 Gate 4: the owner's checks after each deploy, on the iPhone for part
       two
 - [ ] 3.3 Archive with `/opsx:archive` once both parts pass Gate 4

@@ -2079,6 +2079,81 @@ button, for 8 seconds. No migration. Every command is one line.
 
 Rolling back is `deploy:sync` of the previous shop files.
 
+### 36. 同人誌 cover photo
+
+Part two of the `doujinshi-entry` change (#312) adds a cover photo to the entry
+form: a photo taken or picked on the iPhone is reduced on the device, kept
+offline, and uploaded to Storage after its entry is recorded. It adds one
+migration, `20261224000700_doujinshi_cover.sql` (the function
+`attach_doujinshi_cover`). The shop app's IndexedDB goes to version 2 (a new
+`photos` store). Every command is one line.
+
+1. Mac, in one terminal (leave it running): `mise run deploy:tunnel`. In
+   another, the dry run. Expected:
+   `would apply 20261224000700_doujinshi_cover.sql`.
+
+   ```sh
+   env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:migrate -- --dry-run
+   ```
+
+2. Mac: the migration. Expected: `applied 20261224000700_doujinshi_cover.sql`.
+
+   ```sh
+   env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:migrate
+   ```
+
+3. Mac: the sync. It runs `deploy:migrated` and `deploy:stage-apps` first.
+
+   ```sh
+   env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:sync
+   ```
+
+4. OWNER, on euterpe: nothing. The bucket `doujinshi_cover_image` and its policy
+   already exist (`supabase/storage/setup.sql`), and no compose file or worker
+   changes, so nothing is rebuilt or restarted.
+5. Mac: the smoke test (step 7). Expected: every check `PASS`.
+
+   ```sh
+   env SMOKE_PASSWORD="$(op item get manga-megami --fields label=password --reveal)" SMOKE_ANON_KEY="$(op item get manga-megami --fields label=ANON_KEY --reveal)" SMOKE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:smoke -- --url https://manga-megami.<tailnet>.ts.net --email "$(op item get manga-megami --fields label=username)"
+   ```
+
+6. OWNER, on the iPhone: open 漫画女神 online so it updates. The first open
+   upgrades the device's IndexedDB to version 2 and keeps the queue and the
+   offline copy. Then, in this order:
+   - Enter a test 同人誌 with a photo offline (airplane mode): open the entry
+     form, tap the photo field, and take a photo. The photo shows in the form;
+     if you pick a 成人指定 other than 全年齢, it is blurred until you tap it
+     (「写真を表示」). Send the entry. The queue's count includes the entry and
+     its cover.
+   - Close the app, reopen it online, and 同期. The queue empties.
+   - In Studio, check the cover: the table `同人誌_書影` has one row for the
+     test
+     同人誌, with `is_main` true, and the object is in the bucket
+     `doujinshi_cover_image` under `<同人誌 id>/<64 hex digits>.jpg`.
+7. OWNER, on the iPhone: Gate 4's photo checks (design D25; not automatable).
+   Use test 同人誌 for each.
+   - A camera photo: taken from the form. It shows upright and uploads.
+   - A library photo (HEIC): picked from Photos. It shows upright and uploads as
+     a JPEG.
+   - An upright cover from a phone held sideways (EXIF orientation): take it
+     with the phone turned to landscape. The cover in the form and in Studio is
+     upright, not turned.
+   - Ten photos in a row without the app reloading: enter ten test 同人誌, each
+     with a photo, one after another. The app doesn't reload or lose a draft
+     between them, and 同期 sends all ten covers.
+8. To remove the test rows: delete each test cover's object in Studio (Storage,
+   bucket `doujinshi_cover_image`). Then, for each test 同人誌's id as `<id>`,
+   run this one line in Studio's SQL editor, before § 32 step 7's line (the
+   cover row restricts deleting its 同人誌):
+
+   ```sql
+   DELETE FROM 同人誌_書影 WHERE 同人誌_id = <id>;
+   ```
+
+Rolling back is `deploy:sync` of the previous shop files; the migration can stay
+(the old app never calls the function). A device already on IndexedDB version 2
+keeps its `photos` store, which the old app ignores.
+
 ## Cutover from Airtable
 
 The last load from Airtable, after which Airtable is no longer the source.
