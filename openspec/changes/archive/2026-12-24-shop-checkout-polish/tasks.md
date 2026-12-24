@@ -61,14 +61,14 @@ No migration, no NDL request.
 
 ## 3. Verify
 
-- [ ] 3.1 The changed tests, then `STACK_WORKERS=1 mise run check:stack`;
+- [x] 3.1 The changed tests, then `STACK_WORKERS=1 mise run check:stack`;
       `uv run --locked pytest tests/app -q`; `mise run check`;
       `mise exec -- openspec validate shop-checkout-polish --strict`.
-- [ ] 3.2 A scenario → test table in the PR, for all 14 scenarios.
-- [ ] 3.3 Gate 4 on the iPhone, after `deploy:sync`:
+- [x] 3.2 A scenario → test table in the PR, for all 14 scenarios.
+- [x] 3.3 Gate 4 on the iPhone, after `deploy:sync`:
   - 日時 reads in Japanese, and a tap opens the picker;
   - the plan sheet with the keyboard up: the focused field and the open 対象の店
     list stay visible;
   - a board line with a stored cover;
   - 購入履歴's statuses.
-- [ ] 3.4 Archive with `/opsx:archive`.
+- [x] 3.4 Archive with `/opsx:archive`.
