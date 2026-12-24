@@ -166,7 +166,7 @@ queue.
 - **THEN** its card says it is waiting to be sent, and offers no
   「購入済みにする」
 
-#### Scenario: Changed elsewhere
+#### Scenario: Already shelved elsewhere
 
 - **WHEN** the owner marks bought a copy the app showed as `want`, but it is
   already `shelved` in the database

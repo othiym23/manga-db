@@ -34,7 +34,7 @@ No migration, no NDL request.
       `mise run shop:version`. 2.1's test passes. Red check: disable only the
       `onMarked` call in the card handler, marked `// DISABLED FOR RED CHECK`,
       see "Put back from the bar online" fail, restore, and grep for the marker.
-- [ ] 2.3 Post D8's label to #423 (by the dispatching session, from the
+- [x] 2.3 Post D8's label to #423 (by the dispatching session, from the
       implementation report: no GitHub request from the implementer).
 
 ## 3. Verify

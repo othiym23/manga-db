@@ -9738,8 +9738,8 @@ def _group_of(page, copy_id: int):
 
 
 def test_market_lists_doujinshi_by_circle(stack, world, doujinshi, shop_signed_in):
-    """Also Scenario An announced 同人誌 at the market, and Changed elsewhere
-    (doujinshi-entry D12, D17)."""
+    """Also Scenario An announced 同人誌 at the market, and Already shelved
+    elsewhere (doujinshi-entry D12, D17)."""
     page = shop_signed_in
     _fresh(page)
     want, pending = doujinshi["want"], doujinshi["pending"]
@@ -9767,7 +9767,7 @@ def test_market_lists_doujinshi_by_circle(stack, world, doujinshi, shop_signed_i
             f'/following-sibling::article[@data-copy-id="{pending}"]'
         )
     ).to_have_count(1)
-    # Changed elsewhere: shelved after the snapshot was read, so marking it
+    # Already shelved elsewhere: shelved after the snapshot was read, so marking it
     # bought ends in attention, and the copy stays shelved.
     with psycopg.connect(stack["dsn"]) as conn:
         conn.execute("UPDATE 個別資料 SET status = 'shelved' WHERE id = %s", (pending,))
