@@ -7498,6 +7498,10 @@ def test_owned_result_images(stack, world, shop_signed_in):
     add_match = page.locator(f'#search-results li[data-op-id="{add_op}"]')
     expect(add_match).to_be_visible()
     expect(add_match.locator(".cover img")).to_be_visible()
+    for _ in range(50):  # the img is shown before its request is routed
+        if _amazon_url(COVERED) in hosted:
+            break
+        page.wait_for_timeout(100)
     assert _amazon_url(COVERED) in hosted
     assert not {keys["cover1"], keys["mark"]} & set(page.evaluate(IMAGE_KEYS))
     _open_scan(page)
@@ -10176,8 +10180,20 @@ def _doujinshi_covers(stack, doujinshi) -> dict:
     return out
 
 
-# The computed filter of the first img inside `el` (a card, row or line).
+# The computed filter of the first img.cover inside `el` (a card, row or
+# line). WebKit once answered "" for it (2026-12-24, cause not found), so
+# _blurred waits for a value.
 IMG_FILTER = "(el) => getComputedStyle(el.querySelector('img.cover')).filter"
+
+
+def _blurred(page, el) -> bool:
+    """Whether `el`'s cover is drawn blurred, once its filter is computed."""
+    for _ in range(50):
+        value = el.evaluate(IMG_FILTER)
+        if value:
+            return "blur" in value
+        page.wait_for_timeout(100)
+    raise AssertionError(f"no computed filter for {el}")
 
 
 def _circle(page, circle_id: int):
@@ -10285,7 +10301,7 @@ def _covers_shown(page, doujinshi, covers, no_cover: int) -> None:
     expect(card.locator("img.cover")).to_have_count(1)
     expect(card.locator(".cover-blur")).to_have_count(0)
     expect(card.locator("img.mark")).to_have_count(0)
-    assert "blur" not in card.evaluate(IMG_FILTER)
+    assert not _blurred(page, card)
     # No cover, no placeholder.
     bare = _card(page, no_cover)
     expect(bare).to_be_visible()
@@ -10296,7 +10312,7 @@ def _covers_shown(page, doujinshi, covers, no_cover: int) -> None:
     blur = adult.locator("button.cover-blur")
     expect(blur).to_have_attribute("aria-label", "表紙を表示")
     expect(blur).to_have_attribute("aria-pressed", "false")
-    assert "blur" in adult.evaluate(IMG_FILTER)
+    assert _blurred(page, adult)
     # Full size on tap, for the All ages cover.
     full = page.locator("#full")
     card.locator("img.cover").click()
@@ -10307,14 +10323,14 @@ def _covers_shown(page, doujinshi, covers, no_cover: int) -> None:
     blur.click()
     expect(blur).to_have_attribute("aria-pressed", "true")
     expect(full).to_be_hidden()
-    assert "blur" not in adult.evaluate(IMG_FILTER)
+    assert not _blurred(page, adult)
     _open_search(page)
     page.fill("#search-input", DOUJINSHI_PENDING)
     match = page.locator(
         f'#search-results li[data-doujinshi-id="{doujinshi["pending_book"]}"]'
     )
     expect(match.locator("button.cover-blur")).to_have_attribute("aria-pressed", "true")
-    assert "blur" not in match.evaluate(IMG_FILTER)
+    assert not _blurred(page, match)
     # Search and circle browsing show it (the All ages one): its 検索 match
     # and its row under the サークル.
     page.fill("#search-input", DOUJINSHI_WANT)
@@ -10337,7 +10353,7 @@ def _covers_shown(page, doujinshi, covers, no_cover: int) -> None:
     _fresh(page)
     _preset(page, "market")
     expect(blur).to_have_attribute("aria-pressed", "false")
-    assert "blur" in adult.evaluate(IMG_FILTER)
+    assert _blurred(page, adult)
 
 
 def _second_circle(stack) -> int:
@@ -10441,24 +10457,48 @@ def test_circle_placement(stack, world, doujinshi, shop_signed_in):
     expect(placement).to_contain_text(f"{MARKET} 109")
 
 
-# Deletes up to `n` stored book images (書影 and marks) from the device;
-# resolves their keys.
+# Deletes up to `n` stored book images that the list's copies name (their
+# 書影 and marks, from the shop_copy snapshot; an earlier test's images may
+# still be saved, and a run never fetches those again), and every 同人誌
+# cover (an earlier test's, at the same fixed paths, may still be there);
+# resolves the book images' keys.
 DROP_STORED = """(n) => new Promise((resolve, reject) => {
   const open = indexedDB.open("shop");
   open.onerror = () => reject(open.error);
   open.onsuccess = () => {
-    const t = open.result.transaction("images", "readwrite");
+    const t = open.result.transaction(["images", "snapshot"], "readwrite");
     const store = t.objectStore("images");
     let dropped = [];
-    const request = store.getAllKeys();
-    request.onsuccess = () => {
-      dropped = request.result
-        .filter((key) => key.startsWith("cover_image/") || key.startsWith("composite_mark/"))
-        .slice(0, n);
-      for (const key of dropped) store.delete(key);
+    const copies = t.objectStore("snapshot").get("shop_copy");
+    copies.onsuccess = () => {
+      const named = new Set();
+      for (const row of copies.result?.rows ?? []) {
+        if (row.cover_path) named.add(`cover_image/${row.cover_path}`);
+        if (row.mark_path) named.add(`composite_mark/${row.mark_path}`);
+      }
+      const request = store.getAllKeys();
+      request.onsuccess = () => {
+        dropped = request.result.filter((key) => named.has(key)).sort().slice(0, n);
+        for (const key of dropped) store.delete(key);
+        for (const key of request.result) {
+          if (key.startsWith("doujinshi_cover_image/")) store.delete(key);
+        }
+      };
     };
     t.oncomplete = () => { open.result.close(); resolve(dropped); };
     t.onerror = () => reject(t.error);
+  };
+})"""
+
+
+# The 同人誌_書影 rows of the device's snapshot.
+SNAPSHOT_COVERS = """() => new Promise((resolve, reject) => {
+  const open = indexedDB.open("shop");
+  open.onerror = () => reject(open.error);
+  open.onsuccess = () => {
+    const request = open.result.transaction("snapshot").objectStore("snapshot").get("同人誌_書影");
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => { open.result.close(); resolve(request.result?.rows ?? []); };
   };
 })"""
 
@@ -10475,12 +10515,27 @@ def test_circles_offline(stack, world, doujinshi, shop_signed_in):
     _fresh(page)
     _preset(page, "market")
     _shows(page, [doujinshi["want"]])  # the snapshot holds this world
-    page.wait_for_function(
-        "() => Number(document.getElementById('images').dataset.runs ?? 0) > 0"
-    )
-    covers = _doujinshi_covers(stack, doujinshi)
-    dropped = page.evaluate(DROP_STORED, 3)
-    assert len(dropped) == 3, dropped
+
+    # The covers added and three book images dropped while Storage refuses
+    # every download, until the snapshot holds the covers: runs meanwhile
+    # (the app syncs on its own too) save nothing, so the run counted below
+    # starts with all five unsaved, whichever run it is.
+    def refuse(route):
+        route.fulfill(status=500, body="")
+
+    _images_run(page)  # the world's book images saved first
+    page.route(STORAGE_ROUTE, refuse)
+    try:
+        covers = _doujinshi_covers(stack, doujinshi)
+        dropped = page.evaluate(DROP_STORED, 3)
+        assert len(dropped) == 3, dropped
+        for _ in range(5):
+            _images_run(page)
+            if len(page.evaluate(SNAPSHOT_COVERS)) >= 2:
+                break
+        assert len(page.evaluate(SNAPSHOT_COVERS)) >= 2
+    finally:
+        page.unroute(STORAGE_ROUTE, refuse)
     start = page.evaluate("() => window.__imagesSeen.length")
     _images_run(page)
     seen = page.evaluate("(start) => window.__imagesSeen.slice(start)", start)
