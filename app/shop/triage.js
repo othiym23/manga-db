@@ -966,6 +966,9 @@ split.addEventListener("change", () => {
 // The keyboard in the split (design D6), read by `event.code` so the
 // layout (US or JIS), Caps Lock and the input source don't matter.
 const DECISION_KEYS = { KeyW: "want", KeyL: "queued", KeyR: "research", KeyD: "dismiss" };
+// The keys that move the choice, and which way: the arrows, and vi's J and K
+// (owner, 2026-12-24).
+const MOVE_KEYS = { ArrowDown: 1, ArrowUp: -1, KeyJ: 1, KeyK: -1 };
 
 // Whether a key may act: the split shows 新刊; no dialog or menu is open (a
 // window.confirm is modal, so no key reaches the page under one); the focus
@@ -986,18 +989,19 @@ function keyMayAct(event) {
   return !event.repeat;
 }
 
-// ↓ and ↑ move the choice by one in list order (a closed fold opens to its
-// first card), scrolling its row into view; W, L, R and D decide the chosen
+// ↓ and ↑, or vi's J and K, move the choice by one in list order (a closed
+// fold opens to its first card), scrolling its row into view; W, L, R and D decide the chosen
 // candidate as the pane's buttons do (見送り still asks first), not a 要確認
 // item, and not one already being decided. A key never clears the choice.
 function onKey(event) {
   if (!keyMayAct(event) || !resolved || !chosen) return;
-  if (event.code === "ArrowDown" || event.code === "ArrowUp") {
+  const step = MOVE_KEYS[event.code];
+  if (step) {
     const items = choosable();
     let at = items.findIndex((el) => choiceKeyOf(el) === chosen.key);
     if (at < 0) at = items.indexOf(foldHolding(chosen.key));
     if (at < 0) return;
-    const next = items[at + (event.code === "ArrowDown" ? 1 : -1)];
+    const next = items[at + step];
     if (!next) return;
     event.preventDefault(); // the focused pane would scroll otherwise
     chooseItem(next);

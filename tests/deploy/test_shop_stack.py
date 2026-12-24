@@ -5207,6 +5207,11 @@ def _split_keys(page, stack, isbn) -> None:
     for key in ("ArrowDown", "ArrowDown", "ArrowUp"):
         page.keyboard.press(key)
     _split_chosen(page, keyed["B"], f"{SPLIT_TITLE}鍵B 1")
+    # vi's J and K move it the same way: J to C, K back to B.
+    page.keyboard.press("j")
+    _split_chosen(page, keyed["C"], f"{SPLIT_TITLE}鍵C 1")
+    page.keyboard.press("k")
+    _split_chosen(page, keyed["B"], f"{SPLIT_TITLE}鍵B 1")
     # L (後で): B leaves, and C is chosen.
     page.keyboard.press("l")
     expect(row(keyed["B"])).to_have_count(0)
