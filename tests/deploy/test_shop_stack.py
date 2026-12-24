@@ -6472,16 +6472,19 @@ def test_plan_form(stack, world, shop_signed_in):
     expect(percent).to_have_value("")
     member = page.locator("#board-member")
     expect(member).to_be_hidden()
-    # Closing keeps the board: a typed total stays through 「キャンセル」 and
-    # the dismiss gesture (Escape).
+    # Closing keeps the board: a typed total stays through 「キャンセル」,
+    # Escape and a tap outside the sheet.
     page.fill("#receipt", "1000")
-    for close in ("cancel", "escape"):
+    for close in ("cancel", "escape", "backdrop"):
         page.click("#edit-plan")
         expect(form).to_be_visible()
         if close == "cancel":
             page.click("#cancel-plan")
-        else:
+        elif close == "escape":
             page.keyboard.press("Escape")
+        else:  # a tap outside the sheet
+            box = sheet.bounding_box()
+            page.mouse.click(box["x"] / 2, box["y"] + box["height"] / 2)
         expect(form).to_be_hidden()
         assert not sheet.evaluate("(d) => d.open")
         expect(page.locator("#receipt")).to_have_value(re.compile(r"1,000"))
@@ -6903,13 +6906,17 @@ def test_board_reads_at_a_glance(
     assert one_row(boxes["when"], boxes["currency"]), boxes
     assert one_row(boxes["number"], boxes["plan"]), boxes
 
-    # No plan, no 編集; a saved plan chosen shows it, enabled.
+    # No plan, no 編集; a saved plan chosen shows it, enabled. Its place is
+    # kept, so the plan menu keeps its width (D3).
     edit = page.locator("#edit-plan")
+    menu_width = "(el) => el.getBoundingClientRect().width"
     page.select_option("#board-plan", "")
     expect(edit).to_be_hidden()
+    without = page.locator("#board-plan").evaluate(menu_width)
     page.select_option("#board-plan", str(program))
     expect(edit).to_be_visible()
     expect(edit).to_be_enabled()
+    assert page.locator("#board-plan").evaluate(menu_width) == without
     page.select_option("#board-plan", "")
     expect(edit).to_be_hidden()
 
@@ -6949,12 +6956,26 @@ def test_board_reads_at_a_glance(
     )
     assert drawn[0] > 0 and drawn[1] != "none" and drawn[2] == "none", drawn
 
-    # A time chosen in the picker (here set on the input it opens): the text
-    # follows, and the purchase is recorded at that time on the store's clock.
+    # A time chosen in the picker: the native input lies over the text,
+    # transparent and the text's size, so a tap on 「日時」 lands on the
+    # control itself and opens its picker (D2); set here as the picker would.
+    # Then the text follows, and the purchase is recorded at that time on the
+    # store's clock.
     when = page.locator("#board-when")
-    page.click("#board-when")  # showPicker, or the input focused: no error
-    page.keyboard.press("Escape")
-    expect(page.locator("#message")).to_be_hidden()
+    overlay = when.evaluate(
+        """(out) => { const r = out.getBoundingClientRect();
+          const input = document.querySelector("#board [name=purchased_at]");
+          const i = input.getBoundingClientRect();
+          const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          return {hit: hit === input, opacity: getComputedStyle(input).opacity,
+                  same: [r.left, r.top, r.width, r.height].join() ===
+                        [i.left, i.top, i.width, i.height].join()}; }"""
+    )
+    assert overlay == {"hit": True, "opacity": "0", "same": True}, overlay
+    page.locator("#board [name=purchased_at]").focus()
+    assert (
+        when.evaluate("(out) => getComputedStyle(out).outlineStyle") != "none"
+    )  # the focus shows on the text
     page.locator("#board [name=purchased_at]").evaluate(
         """(el) => { el.value = "2026-12-23T18:05";
           el.dispatchEvent(new Event("input", {bubbles: true}));
@@ -7912,7 +7933,7 @@ def test_checkout_same_isbn_twice(stack, world, shop_signed_in):
     carted = _board_line(page, wanted)
     expect(carted).to_have_count(1)
     expect(carted.locator(".title")).to_have_text(f"{TITLE}E 1")
-    expect(carted.locator(".mark")).to_be_hidden()
+    expect(carted.locator("p.mark")).to_be_hidden()
     lines = page.locator(f'#board-lines li[data-isbn="{isbn}"]')
     expect(lines).to_have_count(0)
     _await_status(page, stack, wanted, "in cart")
@@ -7928,7 +7949,7 @@ def test_checkout_same_isbn_twice(stack, world, shop_signed_in):
     assert confirmed == [asked]
     # No listed copy is left to cart, so the second is an ISBN-only line.
     expect(lines).to_have_count(1)
-    expect(lines.locator(".mark")).to_be_visible()
+    expect(lines.locator("p.mark")).to_be_visible()
     # A carted copy counts: this copy of 著作 C is `in cart`, so its ISBN asks.
     in_cart = _isbn_of(stack, world["c"]["in cart"])
     carted = _answering(page, accept=False)
@@ -8085,7 +8106,7 @@ def test_cart_owned_from_lookup(stack, world, shop_signed_in):
     page.remove_listener("dialog", handler)
     lines = page.locator(f'#board-lines li[data-isbn="{isbn}"]')
     expect(lines).to_have_count(1)
-    expect(lines.locator(".mark")).to_be_visible()
+    expect(lines.locator("p.mark")).to_be_visible()
     # Its catalogue title (D27); 複本 is the mark, so no second label.
     expect(lines.locator(".title")).to_have_text(f"{TITLE}D 1")
     expect(lines.locator(".kind")).to_be_hidden()
@@ -10371,7 +10392,7 @@ def test_magazine_till(stack, world, shop_signed_in):
     assert asked and asked[0].startswith("この号はすでに持っています")
     again = page.locator(f'#board-lines li[data-jan="{OWNED_ISSUE}"]')
     expect(again.locator(".title")).to_have_text(f"{YURI} 2026年4月号")
-    expect(again.locator(".mark")).to_be_visible()  # 複本
+    expect(again.locator("p.mark")).to_be_visible()  # 複本
     # A listed issue scanned at the till: its want copy goes in the cart.
     _scan_to_board(page, WANTED_ISSUE)
     expect(_board_line(page, wanted)).to_have_count(1)

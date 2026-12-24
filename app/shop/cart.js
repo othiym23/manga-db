@@ -374,7 +374,7 @@ function markDuplicates(lines, owned) {
     const isbn = li.querySelector(".isbn")?.textContent ?? "";
     const further = isbn !== "" && seen.has(isbn);
     if (isbn !== "") seen.add(isbn);
-    li.querySelector(".mark").hidden = !(further || owned.has(isbn));
+    li.querySelector("p.mark").hidden = !(further || owned.has(isbn)); // 複本, not the 結合商標
   }
 }
 
@@ -495,8 +495,9 @@ function applyStoreDefaults() {
   }
   const percent = form.querySelector("#discount-all input[name=discount_all_percent]");
   if (!touched(percent)) percent.value = planRate(form.plan.value);
-  // Shown only while a saved plan is chosen (shop-checkout-polish D3).
-  document.getElementById("edit-plan").hidden = !/^[0-9]+$/.test(form.plan.value);
+  // Shown only while a saved plan is chosen, its place kept without one, so
+  // the plan menu keeps its width (shop-checkout-polish D3).
+  document.getElementById("edit-plan").classList.toggle("unset", !/^[0-9]+$/.test(form.plan.value));
   // The plan's member number under the plan, so it is told from the
   // receipt's (purchase-transaction-number D6).
   const member = planMember(form.plan.value);
@@ -884,16 +885,23 @@ function byPlaced(a, b) {
 // (lists.js renderCard; shop-checkout-polish D4): the stored 書影, else
 // Amazon's image, from the device's cache, and the mark last. An image not
 // cached yet is added by a later draw (the list is drawn again once images
-// are saved); `cover` false leaves an ISBN-only line's Amazon cover.
-async function lineImages(li, row, cover = true) {
+// are saved). An ISBN-only line (`isbn`) whose cached cover is missing shows
+// Amazon's, fetched online (coverNode's div.cover), until a cached one
+// replaces it, so it never has two.
+async function lineImages(li, row, isbn = null) {
   if (!row || li.dataset.drawing) return;
   const body = li.querySelector(".body");
-  const needCover = cover && !body.querySelector(":scope > img.cover, :scope > .cover-box");
+  const fetched = () => body.querySelector(":scope > div.cover");
+  const needCover = !body.querySelector(":scope > img.cover, :scope > .cover-box");
   const needMark = !body.querySelector(":scope > img.mark");
   if (!needCover && !needMark) return;
   li.dataset.drawing = "1";
   try {
-    if (needCover) await addImage(body, coverOf(row) ?? amazonOf(row), "cover");
+    if (needCover) {
+      const drew = await addImage(body, coverOf(row) ?? amazonOf(row), "cover");
+      if (drew) fetched()?.remove();
+      else if (isbn && !fetched()) body.prepend(coverNode(isbn));
+    }
     if (needMark) await addImage(body, markOf(row), "mark");
   } finally {
     delete li.dataset.drawing;
@@ -983,7 +991,8 @@ export function renderBoard(
       li.dataset.label = label ?? "";
     } else {
       li.dataset.isbn = isbn;
-      if (!stored(isbn)?.cover_path) li.querySelector(".body").prepend(coverNode(isbn));
+      // Amazon's cover, until lineImages finds a cached 書影 for the ISBN.
+      li.querySelector(".body").prepend(coverNode(isbn));
     }
     li.querySelector(".isbn").textContent = jan ?? isbn;
     li.querySelector(".other").remove();
@@ -1042,7 +1051,7 @@ export function renderBoard(
     if (li.dataset.copyId) lineImages(li, byId.get(li.dataset.copyId));
     else if (li.dataset.isbn) {
       const row = stored(li.dataset.isbn);
-      if (row) lineImages(li, row, Boolean(row.cover_path));
+      if (row) lineImages(li, row, li.dataset.isbn);
     }
   }
   applyLabels(list);
@@ -1271,14 +1280,16 @@ export function showBoardWhen() {
   text.setAttribute("aria-invalid", input.getAttribute("aria-invalid") ?? "false");
 }
 
-// A tap on 「日時」 opens the hidden input's picker (Safari 16.4 and later),
-// else focuses the input, which opens it on iOS (D2).
+// A click on 「日時」 lands on the transparent input over it (D2): on the
+// phone that opens the picker itself; with a mouse, showPicker() opens it
+// (Safari 16.4 and later), and without it the input keeps the focus, typed
+// into by the keyboard.
 export function pickBoardTime() {
-  const input = boardForm().purchased_at;
+  if (!matchMedia("(pointer: fine)").matches) return;
   try {
-    input.showPicker();
+    boardForm().purchased_at.showPicker();
   } catch {
-    input.focus();
+    // No picker: the focused input takes typing.
   }
 }
 
@@ -1625,14 +1636,42 @@ export function openPlanForm(id) {
   for (const name of ["plan_title", "plan_rate"]) planField(name).removeAttribute("aria-invalid");
   planMessage(null);
   // A sheet over the board, which stays in place (shop-checkout-polish D6).
-  if (!planSheet().open) planSheet().showModal();
+  if (!planSheet().open) {
+    planSheet().showModal();
+    window.visualViewport?.addEventListener("resize", keepSheetFieldShown);
+    window.visualViewport?.addEventListener("scroll", keepSheetFieldShown);
+  }
   planField("plan_title").focus();
+}
+
+// While the keyboard is up, the sheet fits the visible viewport, and the
+// focused field (and the open 対象の店 list) stay above the keyboard (D6):
+// on the visual viewport's resize and scroll, a focus in the sheet, and the
+// list opened.
+export function keepSheetFieldShown() {
+  const sheet = planSheet();
+  if (!sheet.open) return;
+  const view = window.visualViewport;
+  if (view) {
+    sheet.style.marginTop = `calc(${view.offsetTop}px + 0.5rem)`;
+    sheet.style.maxHeight = `calc(${view.height}px - 1rem)`;
+  }
+  const field = document.activeElement;
+  if (!field || !sheet.contains(field)) return;
+  const stores = document.getElementById("plan-stores");
+  if (stores.open && stores.contains(field)) stores.scrollIntoView({ block: "nearest" });
+  field.scrollIntoView({ block: "nearest" });
 }
 
 // Closes the form; the plan menu shows the plan chosen before 「新しいプラン…」.
 export function closePlanForm() {
   const menu = boardForm().plan;
-  if (planSheet().open) planSheet().close();
+  const sheet = planSheet();
+  if (sheet.open) sheet.close();
+  window.visualViewport?.removeEventListener("resize", keepSheetFieldShown);
+  window.visualViewport?.removeEventListener("scroll", keepSheetFieldShown);
+  sheet.style.marginTop = "";
+  sheet.style.maxHeight = "";
   planMessage(null);
   if (menu.value === NEW_PLAN) menu.value = menu.dataset.before ?? "";
   refreshBoard();

@@ -67,6 +67,7 @@ import {
   NEW_PLAN,
   NEW_STORE,
   openPlanForm,
+  keepSheetFieldShown,
   pickBoardTime,
   placeBoardLines,
   showPlanFeeStatus,
@@ -386,6 +387,8 @@ function showView(view, message = "") {
   if (!app) stopTimers();
   if (!app) $("#list").replaceChildren(); // no titles behind a form
   if (!app) clearCandidates();
+  // A modal sheet left open would keep the sign-in form inert.
+  if (!app && $("#plan-sheet").open) closePlanForm();
   $("#signin").hidden = view !== "signin";
   $("#otp").hidden = view !== "otp";
   $("#app").hidden = !app;
@@ -817,27 +820,17 @@ $("#plan-sheet").addEventListener("cancel", (event) => {
   event.preventDefault();
   closePlanForm();
 });
-// While the keyboard is up, the sheet fits the visible viewport, and the
-// focused field (and the open 対象の店 list) stay above the keyboard (D6).
-function keepSheetFieldShown() {
-  const sheet = $("#plan-sheet");
-  if (!sheet.open) return;
-  const view = window.visualViewport;
-  if (view) {
-    sheet.style.marginTop = `calc(${view.offsetTop}px + 0.5rem)`;
-    sheet.style.maxHeight = `calc(${view.height}px - 1rem)`;
-  }
-  const field = document.activeElement;
-  if (!field || !sheet.contains(field)) return;
-  const stores = $("#plan-stores");
-  if (stores.open && stores.contains(field)) stores.scrollIntoView({ block: "nearest" });
-  field.scrollIntoView({ block: "nearest" });
-}
-window.visualViewport?.addEventListener("resize", keepSheetFieldShown);
+// A tap outside the sheet (on its backdrop: the dialog itself is the
+// target, its fieldset filling it) is 「キャンセル」 too: iOS gives a dialog
+// no dismiss gesture of its own (D6).
+$("#plan-sheet").addEventListener("click", (event) => {
+  if (event.target === event.currentTarget) closePlanForm();
+});
+// The focused field kept above the keyboard (cart.js keepSheetFieldShown).
 $("#plan-sheet").addEventListener("focusin", () => requestAnimationFrame(keepSheetFieldShown));
 $("#plan-stores").addEventListener("toggle", () => requestAnimationFrame(keepSheetFieldShown));
-// 「日時」: a tap opens the picker (D2).
-$("#board-when").addEventListener("click", pickBoardTime);
+// 「日時」: a click on the input over the text opens the picker (D2).
+$("#board-time").addEventListener("click", pickBoardTime);
 
 let savingPlan = false;
 async function savePlanFromBoard() {

@@ -66,8 +66,8 @@ not as underlined text.
 
 「新しいプラン…」 and 「編集」 SHALL open the discount-plan form as a sheet over
 the board, which stays in place behind it, not as a section that pushes the
-board down. The sheet SHALL close on 「保存」 once saved, on 「キャンセル」, and
-on the device's dismiss gesture, keeping what the owner typed on the board.
+board down. The sheet SHALL close on 「保存」 once saved, on 「キャンセル」, on
+a tap outside it, and on Escape, keeping what the owner typed on the board.
 「空欄で保存すると削除」 SHALL appear once in the form, for every optional field
 it applies to. While a field in the sheet has the keyboard, the field and the
 open 対象の店 list SHALL stay above the keyboard.

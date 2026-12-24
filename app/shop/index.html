@@ -511,21 +511,20 @@
                 <select id="board-store" name="store"></select>
               </label>
               <!-- 「日時」 (shop-checkout-polish D2): the time as text in the
-                   app's language, to the minute; a tap opens the picker of
-                   the native input, which is hidden but still labelled for
-                   VoiceOver, and holds the value the board records (to the
-                   second, so two purchases in a minute stay apart). -->
+                   app's language, to the minute. The native input lies over
+                   it, transparent and the same size, so a tap lands on the
+                   control and opens its picker; it is the one VoiceOver
+                   reads, labelled 「日時」, and holds the value the board
+                   records (to the second, so two purchases in a minute stay
+                   apart). -->
               <div class="when">
                 <label for="board-time">
                   <span data-i18n="purchasedAt">日時</span>
                 </label>
-                <output id="board-when" for="board-time" aria-hidden="true"></output>
-                <input
-                  id="board-time"
-                  class="visually-hidden"
-                  name="purchased_at"
-                  type="datetime-local"
-                />
+                <div class="when-box">
+                  <output id="board-when" for="board-time" aria-hidden="true"></output>
+                  <input id="board-time" name="purchased_at" type="datetime-local" />
+                </div>
               </div>
               <label>
                 <span data-i18n="currency">通貨</span>
@@ -556,7 +555,7 @@
                     <span data-i18n="discountPlan">割引プラン</span>
                     <select id="board-plan" name="plan"></select>
                   </label>
-                  <button type="button" id="edit-plan" data-i18n="editPlan" hidden>
+                  <button type="button" id="edit-plan" class="unset" data-i18n="editPlan">
                     編集
                   </button>
                 </div>

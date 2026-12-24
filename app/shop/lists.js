@@ -377,12 +377,13 @@ export function renderDoujinshiCard(row) {
 }
 
 // Adds a cached image to the card once it is read: the cover first, the mark
-// last. A missing image adds nothing, so its place stays empty. The 会計
-// board's lines draw theirs with it too (shop-checkout-polish D4).
+// last. A missing image adds nothing, so its place stays empty. Resolves
+// whether it drew. The 会計 board's lines draw theirs with it too
+// (shop-checkout-polish D4).
 export async function addImage(card, image, className) {
-  if (!image) return;
+  if (!image) return false;
   const url = await imageUrl(imageKey(image));
-  if (!url) return;
+  if (!url) return false;
   const img = document.createElement("img");
   img.className = className;
   img.src = url;
@@ -390,11 +391,11 @@ export async function addImage(card, image, className) {
   img.tabIndex = 0;
   if (className !== "cover") {
     card.append(img);
-    return;
+    return true;
   }
   if (image.bucket !== "amazon") {
     card.prepend(img);
-    return;
+    return true;
   }
   // Amazon's image, marked as Amazon's: a small Amazon mark under it
   // (pwa-amazon-covers D5).
@@ -407,6 +408,7 @@ export async function addImage(card, image, className) {
   applyLabels(box);
   card.dataset.coverSource = "amazon";
   card.prepend(box);
+  return true;
 }
 
 // A magazine issue's 491 code (書籍JANコード), or null for any other row.
