@@ -9,8 +9,10 @@ against a far-off clock would be refreshed on every request, rotating the
 shared context's refresh token.
 """
 
+import json
 import re
 from datetime import datetime
+from pathlib import Path
 from urllib.parse import unquote
 from zoneinfo import ZoneInfo
 
@@ -749,10 +751,19 @@ def test_photo_offline_uploaded_later(
         context.close()
 
 
+# Storage's live replies to refused uploads (2.1, design D3).
+REFUSED = json.loads(
+    (Path(__file__).parent / "fixtures" / "storage_refused.json").read_text()
+)
+
+
 def test_photo_upload_retried(stack, world, shop_signed_in):
     """Scenario A failed upload is retried: the entry is recorded and its
-    photo's upload refused (500); the cover stays queued with its photo,
-    and 同期 uploads and attaches it, once."""
+    photo's upload refused, first with Storage's live row-level security
+    reply (HTTP 400, statusCode "403"), then with a 500. Each time the cover
+    stays queued with its photo, never in 要確認: the 403 is auth, which
+    signing in again cures (#516 withdrawn, design D3). Then 同期 uploads
+    and attaches it, once."""
     page = shop_signed_in
     before = _bucket_objects(stack)
     posts = []
@@ -762,9 +773,20 @@ def test_photo_upload_retried(stack, world, shop_signed_in):
             route.continue_()
             return
         posts.append(route.request.url)
+        if len(posts) == 1:
+            reply = REFUSED["policy"]
+            route.fulfill(status=reply["status"], json=reply["body"])
+            return
         route.fulfill(
             status=500, json={"statusCode": "500", "error": "test", "message": "test"}
         )
+
+    def still_queued():
+        queues = _device_queues(page)
+        assert [e["kind"] for e in queues["outbox"]] == ["doujinshi_cover"], queues
+        assert queues["attention"] == [], queues
+        assert len(page.evaluate(READ_PHOTOS)) == 1
+        assert _covers(stack, title) == []
 
     storage = f"**/storage/v1/object/{BUCKET}/**"
     page.route(storage, refuse)
@@ -776,9 +798,17 @@ def test_photo_upload_retried(stack, world, shop_signed_in):
                 break
             page.wait_for_timeout(100)
         assert posts and _recorded(stack, title), (posts, _device_queues(page))
-        assert _kinds(page) == ["doujinshi_cover"], _device_queues(page)
-        assert len(page.evaluate(READ_PHOTOS)) == 1
-        assert _covers(stack, title) == []
+        _sync_idle(page)
+        still_queued()
+        _open_menu(page)
+        page.click("#send")
+        for _ in range(200):
+            if len(posts) >= 2:
+                break
+            page.wait_for_timeout(100)
+        _sync_idle(page)
+        assert len(posts) >= 2, posts  # an offline retry may add more
+        still_queued()
         page.unroute(storage)
         _sync(page)
         added = _bucket_objects(stack) - before
@@ -790,16 +820,146 @@ def test_photo_upload_retried(stack, world, shop_signed_in):
         _remove_objects(stack, _bucket_objects(stack) - before)
 
 
+# Empties the `photos` store: the photo lost from the device.
+CLEAR_PHOTOS = """() => new Promise((resolve, reject) => {
+  const open = indexedDB.open("shop");
+  open.onerror = () => reject(open.error);
+  open.onsuccess = () => {
+    const t = open.result.transaction("photos", "readwrite");
+    t.objectStore("photos").clear();
+    t.oncomplete = () => { open.result.close(); resolve(); };
+    t.onerror = () => reject(t.error);
+  };
+})"""
+
+
+# A failure reaching the page's error handler, which shows it in #message.
+SHOW_FAILURE = """() => window.dispatchEvent(new ErrorEvent("error",
+  { error: new Error("試験の失敗"), message: "試験の失敗" }))"""
+
+
+def test_photo_lost_before_sending(stack, world, shop_signed_in):
+    """Scenario A photo lost before sending (#515, design D2): the photo is
+    gone from the device when the entry is sent, offline so the queue can be
+    read; the entry is queued with no cover, and the app's status line says
+    the photo was lost, naming the 同人誌, until the next entry starts:
+    another message shown meanwhile (here a failure) doesn't replace it
+    (review M3). The title holds `$&`, which String.replace would expand
+    (review M2)."""
+    page = shop_signed_in
+    context = page.context
+    title = f"{TITLE}写真紛失$&の本"
+    # A full pass first, so the snapshot holds the 成人指定 the form offers
+    # offline (run first in a session, the app's first pass may not be done).
+    _sync(page)
+    _sync_idle(page)
+    context.set_offline(True)
+    try:
+        _open_form(page)
+        page.fill("#entry-title", title)
+        _rating(page, "All ages")
+        _take_photo(page)
+        page.evaluate(CLEAR_PHOTOS)
+        _send(page)
+        assert _kinds(page) == ["doujinshi"], _device_queues(page)
+        message = page.locator("#message")
+        expect(message).to_contain_text("写真が端末に見つからない")
+        expect(message).to_contain_text(title)
+        page.evaluate(SHOW_FAILURE)
+        expect(message).to_contain_text("試験の失敗")
+        expect(message).to_contain_text(title)
+    finally:
+        context.set_offline(False)
+    _sync(page)
+    assert _recorded(stack, title) and _covers(stack, title) == []
+    expect(page.locator("#message")).to_contain_text(title)
+    _open_form(page)
+    expect(page.locator("#message")).not_to_contain_text("写真が端末に見つからない")
+    page.click("#entry-cancel")
+
+
+def test_dismissed_entry_cover_stays_dismissed(stack, world, shop_signed_in):
+    """#513 (design D4; doujinshi-entry D20, dismissing either removes
+    both): the refused entry is dismissed while its cover's replay waits on
+    its entry lookup (held by a route). Once the lookup answers, the cover
+    is not put back in 要確認 (toAttention); once it fails instead, the
+    cover is not put back in the outbox (the pass's requeue, review I1).
+    Either way no photo is left."""
+    page = shop_signed_in
+    held = []
+    holding = []
+    # Once the held lookup is aborted, so is every later one: postgrest-js
+    # retries a failed GET (vendored supabase.js, X-Retry-Count), and with
+    # only the first aborted the retry answered, so the cover took
+    # toAttention's path and the requeue was never reached.
+    aborted = []
+
+    def hold(route):
+        if route.request.method == "GET" and holding:
+            holding.clear()
+            held.append(route)  # answered below, after the dismissal
+            return
+        if route.request.method == "GET" and aborted:
+            aborted.append(route.request.url)
+            route.abort()
+            return
+        route.continue_()
+
+    rpc = "**/rest/v1/rpc/record_doujinshi"
+    lookup = re.compile(r"/rest/v1/doujinshi_entry\?")
+    page.route(rpc, lambda r: r.fulfill(status=400, json=REFUSAL))
+    page.route(lookup, hold)
+    try:
+        for answer, name, reading in (
+            ("continue", "試験取消", "シケントリケシ"),
+            ("abort", "試験中断", "シケンチュウダン"),
+        ):
+            holding.append(True)
+            _open_form(page)
+            refused = f"{TITLE}{name}の本"
+            page.fill("#entry-title", refused)
+            _new_circle(page, name, reading)
+            page.click("#entry-new-add")
+            _rating(page, "All ages")
+            _take_photo(page)
+            _send(page)
+            item = page.locator("#attention li[data-kind=doujinshi]", has_text=refused)
+            expect(item).to_be_visible()
+            for _ in range(100):
+                if not holding:
+                    break
+                page.wait_for_timeout(100)
+            assert not holding, (answer, _device_queues(page))
+            item.locator("button.dismiss").click()
+            expect(page.locator("#attention li")).to_have_count(0)
+            route = held.pop()
+            if answer == "continue":
+                route.continue_()
+            else:
+                aborted.append(True)
+                route.abort()
+            _sync_idle(page)
+            expect(page.locator("#attention li")).to_have_count(0)
+            assert _device_queues(page) == {"outbox": [], "attention": []}, answer
+            assert page.evaluate(READ_PHOTOS) == [], answer
+    finally:
+        for route in held:
+            route.continue_()
+        page.unroute(lookup)
+        page.unroute(rpc)
+
+
 PHOTO_FILTER = (
     """() => getComputedStyle(document.querySelector("#entry-photo img")).filter"""
 )
 
 
 def test_photo_blur(stack, world, doujinshi, shop_signed_in):
-    """Scenarios Blurred once R-18 is chosen; All ages is clear (An adult
-    cover photo is blurred in the form): the photo, a button labelled
-    写真を表示, blurs at R-18; a tap shows it clear until the 成人指定
-    changes; All ages is clear. Then the form, left with its draft, is
+    """Scenarios Blurred once R-18 is chosen; A second tap blurs it again;
+    All ages is clear (An adult cover photo is blurred in the form): the
+    photo, a button labelled 写真を表示, blurs at R-18; a tap shows it
+    clear, a second blurs it again, and a change of 成人指定 blurs it too;
+    All ages is clear. Then the form, left with its draft, is
     opened from a circle: it starts fresh, and the draft's photo is deleted
     with the draft (review, Important 2)."""
     page = shop_signed_in
@@ -816,6 +976,14 @@ def test_photo_blur(stack, world, doujinshi, shop_signed_in):
         expect(photo).not_to_have_class(re.compile(r"\badult\b"))
         expect(photo).to_have_attribute("aria-pressed", "true")
         assert "blur" not in page.evaluate(PHOTO_FILTER)
+        # A second tap blurs it again (#514); a third shows it clear, so the
+        # 成人指定's change below is what blurs it.
+        photo.click()
+        expect(photo).to_have_class(re.compile(r"\badult\b"))
+        expect(photo).to_have_attribute("aria-pressed", "false")
+        assert "blur" in page.evaluate(PHOTO_FILTER)
+        photo.click()
+        expect(photo).not_to_have_class(re.compile(r"\badult\b"))
         page.click('#entry-rating button[data-rating="成人向け（暴力）"]')
         expect(photo).to_have_class(re.compile(r"\badult\b"))
         _rating(page, "All ages")
@@ -1237,7 +1405,7 @@ READ_UPGRADED = """() => new Promise((resolve, reject) => {
 })"""
 
 
-def test_idb_upgrade_keeps_queue(stack, world, shop_aal2_context):
+def test_idb_upgrade_keeps_queue(stack, shop_aal2_context):
     """IndexedDB version 2 (doujinshi-entry D19, Risks): a version-1 `shop`
     database opens as version 2 with `photos`, and every older store keeps
     its data (the queue, the refused list, a preference, an image, the cart)."""

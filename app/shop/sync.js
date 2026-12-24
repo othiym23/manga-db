@@ -7,7 +7,7 @@
 import { authHeaders, db, leftAfterAuthError, REQUEST_TIMEOUT_MS, timed } from "./auth.js";
 import { refreshSnapshot } from "./cache.js";
 import { coverPath, uploadedAlready } from "./entry.js";
-import { all, get, put, tx } from "./idb.js";
+import { all, get, tx } from "./idb.js";
 import { translateQueuedPurchase } from "./receipt.js";
 
 const MAX_RETRIES = 3; // ADR-007: clients retry SQLSTATE 40001
@@ -599,8 +599,10 @@ export function uploadCover(path, photo) {
 // result. Storage answers some refusals with HTTP 400 and the real status in
 // the body's statusCode (as its duplicate), so that one is read first: 401
 // and 403 are auth, 429 and 5xx (or no answer) stop, any other refusal needs
-// attention.
-function uploadOutcome({ status, body, error }) {
+// attention. A 403 is auth even with Storage's row-level security message:
+// the cover bucket's only policy condition is aal2, so signing in again cures
+// it (tests/deploy/fixtures/storage_refused.json; doujinshi-photo-fixes D3).
+export function uploadOutcome({ status, body, error }) {
   if (error) return failure(error, 0);
   if ((status >= 200 && status < 300) || uploadedAlready(status, body)) return null;
   let parsed = null;
@@ -853,19 +855,52 @@ function settle(entry) {
   });
 }
 
+// Puts a write that wasn't sent back in the outbox with `fields`, only if its
+// row is still there: one dismissed meanwhile (a cover, with its entry) stays
+// gone (doujinshi-photo-fixes review I1, #513).
+function requeue(entry, fields) {
+  return tx(["outbox"], "readwrite", (t) => {
+    const outbox = t.objectStore("outbox");
+    const row = outbox.get(entry.op_id);
+    row.onsuccess = () => {
+      if (row.result) outbox.put({ ...entry, ...fields });
+    };
+  });
+}
+
 // Moves a refused write to `attention`. A cart write's saved earlier status
 // goes with it: the copy never went in the cart. A refused add is marked so
 // in the adds list; it is held in `attention` until dismissed.
+// A cover whose outbox row is gone was dismissed with its entry while it was
+// being replayed: it isn't put back, and its photo goes (doujinshi-photo-fixes
+// D4, #513).
 function toAttention(entry, reason) {
-  return tx(["outbox", "attention", "cart", "adds"], "readwrite", (t) => {
-    t.objectStore("outbox").delete(entry.op_id);
-    t.objectStore("attention").put({ ...entry, reason, refused_at: new Date().toISOString() });
+  return tx(["outbox", "attention", "cart", "adds", "photos"], "readwrite", (t) => {
+    const outbox = t.objectStore("outbox");
+    if (entry.kind === "doujinshi_cover") {
+      const row = outbox.get(entry.op_id);
+      row.onsuccess = () => {
+        if (row.result) {
+          outbox.delete(entry.op_id);
+          t.objectStore("attention").put(refusedItem(entry, reason));
+        } else {
+          t.objectStore("photos").delete(entry.payload.photo_key);
+        }
+      };
+      return;
+    }
+    outbox.delete(entry.op_id);
+    t.objectStore("attention").put(refusedItem(entry, reason));
     if (entry.kind === "status" && entry.payload.to === "in cart") {
       t.objectStore("cart").delete(entry.payload.id);
       t.objectStore("cart").delete(copyLineKey(entry.payload.id));
     }
     if (entry.kind === "add") updateAdd(t, entry.op_id, { state: "refused" });
   });
+}
+
+function refusedItem(entry, reason) {
+  return { ...entry, reason, refused_at: new Date().toISOString() };
 }
 
 // The owner's dismissal of an attention item (app.js confirms a purchase
@@ -947,11 +982,7 @@ async function pass() {
       continue;
     }
     // stop, auth, or 40001 past its retries: keep it, and keep the order.
-    await put("outbox", {
-      ...entry,
-      attempts: entry.attempts + 1,
-      last_error: result.reason.message,
-    });
+    await requeue(entry, { attempts: entry.attempts + 1, last_error: result.reason.message });
     if (result.outcome === "auth") return { sent, ...(await settleAuth(result.status, result.reason)) };
     if (result.outcome === "stop") return { sent, state: "offline" };
     break; // retry: the network answers, so the snapshot still refreshes
@@ -985,10 +1016,21 @@ const LOCK_WAIT_MS = 30_000;
 async function lockedPass() {
   if (!navigator.locks?.request) return pass();
   const signal = AbortSignal.timeout(LOCK_WAIT_MS);
+  // The signal reads aborted LOCK_WAIT_MS after it was made, held or not: only
+  // a wait that never got the lock timed out, never a long pass that then
+  // failed (#391).
+  let held = false;
   try {
-    return await navigator.locks.request("shop-sync", { signal }, pass);
+    return await navigator.locks.request("shop-sync", { signal }, () => {
+      held = true;
+      return pass();
+    });
   } catch (error) {
-    if (signal.aborted && error === signal.reason) return { sent: 0, state: "busy" };
+    // WebKit rejects with the signal's reason; an engine that rejects with a
+    // fresh AbortError or TimeoutError has timed out all the same (#391).
+    const timedOut =
+      error === signal.reason || ["AbortError", "TimeoutError"].includes(error?.name);
+    if (!held && signal.aborted && timedOut) return { sent: 0, state: "busy" };
     throw error;
   }
 }

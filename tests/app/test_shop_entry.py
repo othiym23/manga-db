@@ -14,9 +14,9 @@ import pytest
 
 ENTRY_JS = Path(__file__).resolve().parents[2] / "app" / "shop" / "entry.js"
 
-DUPLICATE = (
-    ENTRY_JS.parents[2] / "tests" / "deploy" / "fixtures" / "storage_duplicate.json"
-)
+FIXTURES = ENTRY_JS.parents[2] / "tests" / "deploy" / "fixtures"
+DUPLICATE = FIXTURES / "storage_duplicate.json"
+REFUSED = FIXTURES / "storage_refused.json"
 
 SCRIPT = r"""
 Bun.plugin({ name: "stub", setup(build) {
@@ -249,9 +249,53 @@ cover.roomYes = await photo.roomFor(new ArrayBuffer(500));
 cover.roomNo = await photo.roomFor(new ArrayBuffer(501));
 await sync.uploadCover("7/x.jpg", { type: "image/jpeg", bytes: new ArrayBuffer(1) });
 cover.uploadTimeout = globalThis.timedMs;
+// Refused uploads (doujinshi-photo-fixes D3), from the live replies, all 400
+// with statusCode "403": every one is auth, the row-level security refusal
+// too, since the cover bucket's only policy condition is aal2.
+const refused = JSON.parse(await Bun.file(process.argv[3]).text());
+const verdict = (reply) => {
+  const got = sync.uploadOutcome({ status: reply.status, body: JSON.stringify(reply.body) });
+  return got && [got.outcome, got.reason.code];
+};
+cover.refused = {
+  policy: verdict(refused.policy),
+  expired: verdict(refused.expired),
+  badSignature: verdict(refused.bad_signature),
+  plain401: verdict({ status: 401, body: { message: "Unauthorized" } }),
+};
+
+// #391 item 2: a sync lock wait that times out is "busy", also when the
+// engine rejects with a fresh AbortError rather than the signal's reason.
+const realTimeout = AbortSignal.timeout;
+AbortSignal.timeout = () => AbortSignal.abort(new DOMException("timed out", "TimeoutError"));
+Object.defineProperty(globalThis.navigator, "locks", { configurable: true,
+  value: { request: async (_name, options) => {
+    if (options.signal?.aborted) throw new DOMException("aborted", "AbortError");
+  } } });
+let lockWait;
+try {
+  lockWait = await sync.syncNow();
+} catch (error) {
+  lockWait = `threw ${error.name}`;
+}
+// Held, then the pass fails with an AbortError after the wait's 30 s: that
+// is the pass's failure, not a busy lock (#391, re-review N1).
+Object.defineProperty(globalThis.navigator, "locks", { configurable: true,
+  value: { request: async (_name, _options, callback) => {
+    await callback({ name: "shop-sync" }).catch(() => {});
+    throw new DOMException("transaction aborted", "AbortError");
+  } } });
+let heldThenFailed;
+try {
+  heldThenFailed = await sync.syncNow();
+} catch (error) {
+  heldThenFailed = `threw ${error.name}`;
+}
+AbortSignal.timeout = realTimeout;
+delete globalThis.navigator.locks;
 
 console.log(JSON.stringify({ dates, readings, duplicates, payloads, local, fields, undoable,
-  reapplied, replies, cover }));
+  reapplied, replies, cover, lockWait, heldThenFailed }));
 """
 
 
@@ -260,7 +304,7 @@ def answers():
     bun = shutil.which("bun")
     assert bun, "bun is not on PATH (mise.toml pins it)"
     result = subprocess.run(
-        [bun, "-e", SCRIPT, str(ENTRY_JS), str(DUPLICATE)],
+        [bun, "-e", SCRIPT, str(ENTRY_JS), str(DUPLICATE), str(REFUSED)],
         capture_output=True,
         text=True,
         check=False,
@@ -525,4 +569,17 @@ def test_cover_photo_rules(answers):
         "roomYes": True,
         "roomNo": False,
         "uploadTimeout": 60000,
+        "refused": {
+            "policy": ["auth", "403"],
+            "expired": ["auth", "403"],
+            "badSignature": ["auth", "403"],
+            "plain401": ["auth", "401"],
+        },
     }
+
+
+def test_lock_wait_timeout_is_busy(answers):
+    # #391 item 2 (sync.js lockedPass).
+    assert answers["lockWait"] == {"sent": 0, "state": "busy", "left": 0}
+    # Once held, a later AbortError is the pass's own failure.
+    assert answers["heldThenFailed"] == "threw AbortError"

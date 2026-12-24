@@ -165,6 +165,10 @@ const $ = (selector) => document.querySelector(selector);
 // What #message shows: a label key (re-rendered on a language toggle), {text}
 // for text that comes from elsewhere, or null.
 let shownMessage = null;
+// The entry form's notice ({key, title}: the photo lost, doujinshi-photo-fixes
+// D2), shown after any message until the form next opens, so no other message
+// replaces it (review M3).
+let formNotice = null;
 // Once a view has rendered, ignore browser noise (Safari's "ResizeObserver
 // loop ..." and events with no error object), as triage does.
 let rendered = false;
@@ -193,8 +197,11 @@ function setMessage(message) {
 
 function renderMessage() {
   const el = $("#message");
-  el.textContent = shownMessage?.key ? t(shownMessage.key) : (shownMessage?.text ?? "");
-  el.hidden = !shownMessage;
+  const main = shownMessage?.key ? t(shownMessage.key) : (shownMessage?.text ?? "");
+  // A function, so a "$&" or "$'" in the title isn't read as a pattern (M2).
+  const notice = formNotice ? t(formNotice.key).replace("{title}", () => formNotice.title) : "";
+  el.textContent = [main, notice].filter(Boolean).join(" ");
+  el.hidden = !shownMessage && !formNotice;
 }
 
 function relabel() {
@@ -2678,6 +2685,12 @@ initEntryForm({
     if (!$("#view-search").hidden) renderSearch();
   },
   send: () => sync(),
+  // The form's own notice (doujinshi-photo-fixes D2), kept apart from
+  // other messages.
+  notice: (notice) => {
+    formNotice = notice;
+    renderMessage();
+  },
 });
 $("#add-doujinshi").addEventListener("click", () => openEntryForm({ from: "list" }));
 

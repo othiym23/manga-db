@@ -353,6 +353,7 @@ export const LABELS = {
     "entry.photoNoRoom": "端末の空き容量が足りないため、写真を保存できません",
     "cover.entryRefused": "同人誌の登録が受け付けられなかったため、写真は送信されていません",
     "cover.photoMissing": "写真が端末に残っていません",
+    "entry.photoLost": "写真が端末に見つからないため、表紙なしで「{title}」を登録しました",
     workNeeded: "著作を選んでください",
     // kept-add-new-work D5: 「新しい著作」 in 本から作成.
     newWork: "新しい著作",
@@ -719,6 +720,7 @@ export const LABELS = {
     "entry.photoNoRoom": "Not enough space on this device to keep the photo",
     "cover.entryRefused": "The photo wasn't sent: its doujinshi was refused",
     "cover.photoMissing": "The photo is no longer on this device",
+    "entry.photoLost": "The photo wasn't found on this device, so 「{title}」 was entered without a cover",
     workNeeded: "Choose a work",
     newWork: "New work",
     chooseExistingWork: "Or choose an existing 著作",
