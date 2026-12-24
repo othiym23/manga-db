@@ -133,6 +133,10 @@ EVENT_ALIASES: dict[str, str] = {
     r"こみっくトレジャー\s*([0-9]{1,3})": "こみっくトレジャー",
     # Official name 秋葉原超同人祭＋ (full-width ＋); NFKC turns it into "+".
     r"秋葉原「?超」?同人祭\+\s*([0-9]{1,3})": "秋葉原超同人祭＋",
+    # Added for the owner's 2025 同人誌 (migration 20261224000600).
+    r"ふたけっと\s*([0-9]{1,3})": "ふたけっと",
+    r"Girls\s*Love\s*Festival\s*([0-9]{1,3})": "GirlsLoveFestival",
+    r"COMIC1☆\s*([0-9]{1,3})": "COMIC1☆",
 }
 
 # 同人誌 Content rating -> 成人指定 (design D13). An empty rating loads as

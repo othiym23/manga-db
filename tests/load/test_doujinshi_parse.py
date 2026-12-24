@@ -12,6 +12,9 @@ COMITIA = "コミティア"
 KANSAI = "関西コミティア"
 TREASURE = "こみっくトレジャー"
 AKIBA = "秋葉原超同人祭＋"
+FUTAKET = "ふたけっと"
+GLF = "GirlsLoveFestival"
+COMIC1 = "COMIC1☆"
 
 
 @pytest.mark.parametrize(
@@ -37,6 +40,13 @@ AKIBA = "秋葉原超同人祭＋"
         ("こみっくトレジャー42", (TREASURE, 42)),
         ("秋葉原超同人祭＋３", (AKIBA, 3)),
         ("秋葉原「超」同人祭+3", (AKIBA, 3)),
+        # As Melonbooks and the owner's Airtable write them (owner, 2026-12-24).
+        ("ふたけっと３０", (FUTAKET, 30)),
+        ("ふたけっと 33", (FUTAKET, 33)),
+        ("GirlsLoveFestival43", (GLF, 43)),
+        ("Girls Love Festival 43", (GLF, 43)),
+        ("COMIC1☆27", (COMIC1, 27)),
+        ("COMIC1☆ 27", (COMIC1, 27)),
     ],
 )
 def test_parse_event_accepts(text, expected):
