@@ -28,7 +28,11 @@ MARK = "結合商標"
 
 
 def _name(fields: dict[str, Any]) -> str:
-    return (fields.get("spine text") or "").strip()
+    """The trimmed spine text; ValueError when it is not text (issue #143)."""
+    value = fields.get("spine text")
+    if value and not isinstance(value, str):
+        raise ValueError(f"spine text is not text ({type(value).__name__})")
+    return (value or "").strip()
 
 
 def plan(
@@ -38,7 +42,11 @@ def plan(
     first: dict[tuple[int, str], tuple[str, dict[str, Any]]] = {}
     for record in sorted(records, key=lambda r: r["id"]):
         fields = record["fields"]
-        name = _name(fields)
+        try:
+            name = _name(fields)
+        except ValueError as err:
+            report.add(Kind.SKIPPED, SOURCE, record["id"], TARGET, str(err))
+            continue
         if not name:
             report.add(Kind.SKIPPED, SOURCE, record["id"], TARGET, "no spine text")
             continue

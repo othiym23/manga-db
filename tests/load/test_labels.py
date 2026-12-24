@@ -107,6 +107,14 @@ def test_label_without_name_is_skipped():
     assert [i.kind for i in report.items] == [Kind.SKIPPED]
 
 
+def test_label_with_non_text_spine_text_is_skipped():
+    # Issue #143: .strip() on a number aborted the whole run.
+    desired, report = plan_one(**{"出版社": [PUB], "spine text": 2001})
+    assert desired == []
+    (item,) = report.items
+    assert item.kind is Kind.SKIPPED and "not text" in item.detail
+
+
 def test_same_publisher_and_name_are_merged():
     records = [
         rec("A", **{"spine text": "X", "出版社": [PUB], "Notes": "first"}),

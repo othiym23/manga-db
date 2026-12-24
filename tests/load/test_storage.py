@@ -176,6 +176,22 @@ def test_store_reports_a_failed_download_and_goes_on():
     assert [i.kind for i in report.items] == [Kind.SKIPPED]
 
 
+def test_same_bytes_under_two_mime_types_give_one_entry():
+    # Issue #137: the row part is the sha alone, so both paths would collide.
+    up = Counting()
+    img = images({"u1": (JPEG, "image/jpeg"), "u2": (JPEG, "image/png")}, up)
+    out = img.store(
+        "書影",
+        3,
+        [att("u1"), att("u2", "image/png", "b.png")],
+        Report(),
+        "紙単行本",
+        "r",
+    )
+    assert [o.mime for o in out] == ["image/jpeg"]
+    assert len(up.uploads) == 1
+
+
 def test_svg_is_allowed_for_marks_only():
     svg = (b"<svg/>", "image/svg+xml")
     up = Counting()
@@ -272,6 +288,14 @@ def test_download_gives_up_after_three_attempts(monkeypatch):
     with pytest.raises(requests.HTTPError):
         storage.download("u", sleep=lambda s: None)
     assert len(calls) == 3
+
+
+def test_download_with_no_attempts_is_refused(monkeypatch):
+    # attempts=0 skipped the loop and read an unbound `response` (issue #153).
+    calls = _get(monkeypatch, [FakeResponse(200, JPEG)])
+    with pytest.raises(ValueError, match="attempts"):
+        storage.download("u", attempts=0, sleep=lambda s: None)
+    assert calls == []
 
 
 def test_download_does_not_retry_4xx(monkeypatch):

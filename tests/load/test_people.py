@@ -61,6 +61,8 @@ def test_unset_optional_fields_are_null():
         {"名前": "x", "romaji name": "x"},  # no ヨミ
         {"名前": "x", "ヨミ": "ヤマダ"},  # no romaji
         {"名前": "x", "ヨミ": "yamada", "romaji name": "x"},  # not kana
+        {"名前": 2001, "ヨミ": "ヤマダ", "romaji name": "x"},  # not text (#143)
+        {"名前": "x", "ヨミ": ["ヤマダ"], "romaji name": "x"},  # not text (#143)
     ],
 )
 def test_person_missing_required_value_is_skipped(fields):

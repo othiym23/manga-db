@@ -287,6 +287,35 @@ def test_existing_row_is_adopted_not_overwritten(migrated_db):
     assert report.items == []
 
 
+def test_empty_natural_key_is_refused(migrated_db):
+    # Issue #137: an SQL syntax error before.
+    bare = Desired(SRC, REC_A, "出版社", "", {}, {"native_name": "集英社"})
+    with pytest.raises(ledger.ContractError, match="empty natural key"):
+        run(migrated_db, [bare])
+
+
+def test_duplicate_refs_fold_when_equal_and_are_refused_when_they_differ(
+    migrated_db,
+):
+    # Issue #137: the last value was kept silently.
+    keys, report = run(migrated_db, [pub(REC_A, "集英社"), pub(REC_A, "集英社")])
+    assert len(keys) == 1 and report.items == []
+    with pytest.raises(ledger.ContractError, match="duplicate"):
+        run(migrated_db, [pub(REC_A, "集英社"), pub(REC_A, "講談社")])
+    assert row(migrated_db, "講談社") is None  # nothing was written
+
+
+def test_ambiguous_natural_key_adopts_the_lowest_and_says_so(migrated_db):
+    # Issue #137: _find took the lowest pk silently. english_name is no key
+    # of 出版社, so this natural key names two rows.
+    run(migrated_db, [pub(REC_A, "集英社", "Same"), pub(REC_B, "講談社", "Same")])
+    twin = pub(REC_C, "集英社", "Same")
+    twin = Desired(**{**twin.__dict__, "natural": {"english_name": "Same"}})
+    keys, report = run(migrated_db, [twin])
+    assert kinds(report) == [(Kind.AMBIGUOUS_KEY, REC_C)]
+    assert keys[(SRC, REC_C, "出版社", "")] == {"id": row(migrated_db, "集英社")[0]}
+
+
 def test_moved_natural_key_is_reported(migrated_db):
     run(migrated_db, [pub(REC_A, "集英社"), pub(REC_B, "講談社", "Kodansha")])
     # REC_A's natural key now names the row REC_B produced.
