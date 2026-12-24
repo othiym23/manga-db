@@ -649,7 +649,7 @@ RESET_DEVICE = """() => new Promise((resolve, reject) => {
   const open = indexedDB.open("shop");
   open.onerror = () => reject(open.error);
   open.onsuccess = () => {
-    const stores = ["prefs", "outbox", "attention", "cart", "adds", "images"];
+    const stores = ["prefs", "outbox", "attention", "cart", "adds", "images", "photos"];
     const t = open.result.transaction(stores, "readwrite");
     t.objectStore("prefs").delete("preset");
     t.objectStore("prefs").delete("filter");
@@ -676,7 +676,7 @@ RESET_DEVICE = """() => new Promise((resolve, reject) => {
       if (String(cursor.key).startsWith("amazon/")) t.objectStore("images").delete(cursor.key);
       cursor.continue();
     };
-    for (const name of ["outbox", "attention", "cart", "adds"]) t.objectStore(name).clear();
+    for (const name of ["outbox", "attention", "cart", "adds", "photos"]) t.objectStore(name).clear();
     t.oncomplete = () => { open.result.close(); resolve(); };
     // Closed on a failure too, so no connection outlives the reset page.
     t.onerror = () => { open.result.close(); reject(t.error); };

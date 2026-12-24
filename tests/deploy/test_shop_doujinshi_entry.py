@@ -896,3 +896,100 @@ def test_undo_bar(stack, world, doujinshi, shop_signed_in):
         expect(bar).to_be_hidden()
     finally:
         page.set_viewport_size(SHOP_VIEWPORT)
+
+
+# A version-1 `shop` database, as a phone that has not yet run part two holds
+# it: the seven stores, one queued write, one refused write, a preference, an
+# image and a cart line. The kinds are unknown to the replay, so nothing is
+# sent and the queue reads as it was written.
+BUILD_V1 = """() => new Promise((resolve, reject) => {
+  const gone = indexedDB.deleteDatabase("shop");
+  gone.onerror = () => reject(gone.error);
+  gone.onblocked = () => reject(new Error("a connection holds shop open"));
+  gone.onsuccess = () => {
+    const open = indexedDB.open("shop", 1);
+    open.onerror = () => reject(open.error);
+    open.onupgradeneeded = () => {
+      const db = open.result;
+      db.createObjectStore("snapshot");
+      db.createObjectStore("outbox", { keyPath: "op_id" }).createIndex("created_at", "created_at");
+      db.createObjectStore("attention", { keyPath: "op_id" });
+      db.createObjectStore("adds", { keyPath: "op_id" });
+      db.createObjectStore("images");
+      db.createObjectStore("prefs");
+      db.createObjectStore("cart");
+      const entry = (op_id) => ({ op_id, kind: "upgrade-probe", payload: { id: 1 },
+        created_at: "2026-12-23T00:00:00.000Z", attempts: 0, last_error: null });
+      open.transaction.objectStore("outbox").add(entry("00000000-0000-4000-8000-000000000001"));
+      open.transaction.objectStore("attention").add(entry("00000000-0000-4000-8000-000000000002"));
+      open.transaction.objectStore("prefs").put("ja", "upgradeProbe");
+      open.transaction.objectStore("images").put({ type: "image/png", bytes: new ArrayBuffer(3) }, "probe/1.png");
+      open.transaction.objectStore("cart").put({ key: "probe" }, "isbn:9784000000000");
+    };
+    open.onsuccess = () => { open.result.close(); resolve(open.result.version); };
+  };
+})"""
+
+DROP_DEVICE = """() => new Promise((resolve, reject) => {
+  const gone = indexedDB.deleteDatabase("shop");
+  gone.onerror = () => reject(gone.error);
+  gone.onblocked = () => reject(new Error("a connection holds shop open"));
+  gone.onsuccess = () => resolve();
+})"""
+
+READ_UPGRADED = """() => new Promise((resolve, reject) => {
+  const open = indexedDB.open("shop");
+  open.onerror = () => reject(open.error);
+  open.onsuccess = () => {
+    const db = open.result;
+    const names = [...db.objectStoreNames].sort();
+    const read = (name, key) => new Promise((done, fail) => {
+      const store = db.transaction(name).objectStore(name);
+      const request = key === undefined ? store.getAllKeys() : store.get(key);
+      request.onerror = () => fail(request.error);
+      request.onsuccess = () => done(request.result);
+    });
+    Promise.all([
+      read("outbox"), read("attention"), read("prefs", "upgradeProbe"),
+      read("images"), read("cart"),
+      names.includes("photos") ? read("photos") : Promise.resolve(null),
+    ]).then(([outbox, attention, pref, images, cart, photos]) => {
+      resolve({ version: db.version, names, outbox, attention, pref, images, cart, photos });
+    }, reject).finally(() => db.close());
+  };
+})"""
+
+
+def test_idb_upgrade_keeps_queue(stack, world, shop_aal2_context):
+    """IndexedDB version 2 (doujinshi-entry D19, Risks): a version-1 `shop`
+    database opens as version 2 with `photos`, and every older store keeps
+    its data (the queue, the refused list, a preference, an image, the cart)."""
+    page = shop_aal2_context.new_page()
+    try:
+        page.goto(f"{SHOP}config.js")
+        assert page.evaluate(BUILD_V1) == 1
+        page.goto(SHOP)
+        _app_shown(page)
+        page.close()
+        page = shop_aal2_context.new_page()
+        page.goto(f"{SHOP}config.js")
+        got = page.evaluate(READ_UPGRADED)
+    finally:
+        if not page.is_closed():
+            page.close()
+        # The next test's page makes a fresh version-2 database: a store
+        # missing from this one would fail the reset in test_shop_stack.py.
+        page = shop_aal2_context.new_page()
+        page.goto(f"{SHOP}config.js")
+        page.evaluate(DROP_DEVICE)
+        page.close()
+    assert got["version"] == 2
+    assert got["names"] == sorted(
+        ["snapshot", "outbox", "attention", "adds", "images", "prefs", "cart", "photos"]
+    )
+    assert got["outbox"] == ["00000000-0000-4000-8000-000000000001"], got
+    assert got["attention"] == ["00000000-0000-4000-8000-000000000002"], got
+    assert got["pref"] == "ja"
+    assert "probe/1.png" in got["images"]
+    assert "isbn:9784000000000" in got["cart"]
+    assert got["photos"] == []

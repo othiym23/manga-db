@@ -1,0 +1,10 @@
+{
+  "_comment": "Storage's reply to a second POST of the same path to doujinshi_cover_image (x-upsert: false), as the owner at aal2 through envoy, captured live on the local stack 2026-12-23 (supabase/storage-api in the pinned stack). The status is 400, not 409; only the body's statusCode says 409. Source reading it confirms: scripts/load/storage.py _already_exists (409 status, or a JSON body whose statusCode is 409). Used by tests/app/test_shop_entry.py for uploadedAlready (doujinshi-entry D18).",
+  "status": 400,
+  "body": {
+    "statusCode": "409",
+    "error": "Duplicate",
+    "message": "The resource already exists",
+    "code": "KeyAlreadyExists"
+  }
+}
