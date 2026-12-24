@@ -1910,6 +1910,32 @@ button.cover-blur[aria-pressed="false"] img {
   width: 52px;
 }
 
+/* An owned match with no stored 書影: Amazon's image and its mark, one
+   column the width of a cover, as on a card (shop-doujinshi-covers review
+   I1). */
+:is(#search-results, #circle-results) li > .cover-box {
+  flex: none;
+  width: 52px;
+}
+
+:is(#search-results, #circle-results) li > .cover-box > img.cover {
+  display: block;
+  width: 100%;
+  border-radius: 4px;
+  cursor: zoom-in;
+}
+
+:is(#search-results, #circle-results) .amazon-tag {
+  margin: 0.15rem 0 0;
+  line-height: 0;
+}
+
+:is(#search-results, #circle-results) img.amazon-mark {
+  display: block;
+  width: 16px;
+  height: 16px;
+}
+
 :is(#search-results, #circle-results) li > img.mark {
   height: 52px;
   object-fit: contain;

@@ -1415,6 +1415,7 @@ const FULL_SIZE = [
   "article.card img",
   "#triage-detail .candidate-detail img",
   "#search-results li > img",
+  "#search-results li > .cover-box > img.cover",
   "#search-results li > .cover-blur img",
   "#circle-results li > img",
   "#circle-results li > .cover-blur img",
@@ -1429,7 +1430,9 @@ $("#app").addEventListener("click", (event) => {
   }
   const img = blur ? blur.querySelector("img") : event.target.closest(FULL_SIZE);
   if (!img || (isSplit() && img.closest("#triage-list-pane"))) return;
-  $("#full img").src = img.src;
+  // A waiting photo is drawn from a thumbnail; full size shows the photo
+  // (shop-doujinshi-covers review M4).
+  $("#full img").src = img.dataset.fullSrc || img.src;
   $("#full img").alt = img.alt;
   $("#full").showModal();
 });

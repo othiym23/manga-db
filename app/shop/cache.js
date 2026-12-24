@@ -442,7 +442,11 @@ export async function imageUrl(key) {
 // An image to show (triage-layout D4, D9): the saved copy's object URL, else,
 // online, the rendition downloaded now and shown, never stored; else null
 // (offline with nothing saved, or a failed download). `image` may be null.
-export async function imageSrc(image) {
+// With `remember`, a failed download isn't asked again for the page's life,
+// as AMAZON_FAILED keeps Amazon's, so the lists' redraws don't download it
+// again and again (shop-doujinshi-covers review M7); the next images run
+// may still save it.
+export async function imageSrc(image, { remember = false } = {}) {
   if (!image) return null;
   const key = imageKey(image);
   const saved = await imageUrl(key);
@@ -450,8 +454,9 @@ export async function imageSrc(image) {
   // Offline, only what is saved shows (spec client/shopping-pwa: Owned,
   // offline, not saved), even one fetched earlier this session.
   if (!navigator.onLine) return null;
+  if (remember && unshown.has(key)) return null;
   // One download per key, shared by every card showing it (a シリーズ mark
-  // on many cards); a failed one is asked again next time.
+  // on many cards); a failed one is asked again next time, unless remembered.
   if (!fetched.has(key)) {
     fetched.set(
       key,
@@ -462,30 +467,103 @@ export async function imageSrc(image) {
       }),
     );
   }
-  return fetched.get(key);
+  const url = await fetched.get(key);
+  if (!url && remember) unshown.add(key);
+  return url;
 }
 
-// The cover photos waiting on the device (shop-doujinshi-covers D4): key in
-// `photos` → object URL, made once per page as `urls` are, and revoked by
-// forgetPhotos once the photo is gone.
-const photoUrls = new Map();
+// The keys whose download failed under imageSrc's `remember`, for the page's
+// life.
+const unshown = new Set();
 
-// An object URL for a photo in `photos`, or null when it isn't there.
-export async function photoUrl(key) {
-  if (photoUrls.has(key)) return photoUrls.get(key);
+// The cover photos waiting on the device (shop-doujinshi-covers D4): key in
+// `photos` → {promise, urls}, urls being {thumb, full} object URLs once made,
+// made once per page as `urls` are. forgetPhotos retires them once the photo
+// is gone.
+const photoUrls = new Map();
+// The width the lists' thumbnail of a waiting photo is drawn at: about four
+// times the 52 px box, so a 1600 px photo isn't decoded whole for each list
+// surface (review M4).
+const THUMB_WIDTH = 200;
+
+// A photo in `photos` as object URLs, {thumb, full}: `thumb`, a small JPEG
+// for the lists, `full`, the photo itself for the full-size view; null when
+// the photo isn't there.
+export function photoUrl(key) {
+  if (!photoUrls.has(key)) {
+    const held = { urls: null };
+    held.promise = makePhotoUrls(key).then((urls) => {
+      if (urls) held.urls = urls;
+      else if (photoUrls.get(key) === held) photoUrls.delete(key);
+      return urls;
+    });
+    photoUrls.set(key, held);
+  }
+  return photoUrls.get(key).promise;
+}
+
+async function makePhotoUrls(key) {
   const entry = await get("photos", key);
   if (!entry) return null;
   const blob = new Blob([entry.bytes], { type: entry.type });
-  if (!photoUrls.has(key)) photoUrls.set(key, URL.createObjectURL(blob));
-  return photoUrls.get(key);
+  const full = URL.createObjectURL(blob);
+  const small = await thumbnail(blob);
+  return { full, thumb: small ? URL.createObjectURL(small) : full };
 }
 
-// Revokes the object URLs of the photos not in `keep` (a Set of keys).
+// The photo drawn THUMB_WIDTH wide on a canvas and encoded as JPEG, or null
+// when it is no wider (the photo itself serves) or can't be drawn. Safari
+// 16.7 lacks createImageBitmap's resize options, so the canvas does the
+// scaling.
+async function thumbnail(blob) {
+  let bitmap = null;
+  let canvas = null;
+  try {
+    bitmap = await createImageBitmap(blob);
+    if (!(bitmap.width > THUMB_WIDTH)) return null;
+    canvas = document.createElement("canvas");
+    canvas.width = THUMB_WIDTH;
+    canvas.height = Math.max(1, Math.round((bitmap.height * THUMB_WIDTH) / bitmap.width));
+    canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    return await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.85));
+  } catch {
+    return null;
+  } finally {
+    bitmap?.close?.();
+    // WebKit frees a canvas's backing store only at garbage collection.
+    if (canvas) canvas.width = canvas.height = 0;
+  }
+}
+
+// The object URLs of photos no longer waiting, revoked once no image on the
+// page shows them (review M6): a view not redrawn yet, such as the 会計
+// board or 検索, may still show one.
+const retired = new Set();
+
+const shown = (url) =>
+  [...(globalThis.document?.images ?? [])].some(
+    (img) => img.src === url || img.dataset?.fullSrc === url,
+  );
+
+// Retires the object URLs of the photos not in `keep` (a Set of keys), and
+// revokes every retired one that no image shows any more. Called before each
+// draw, so a URL the draw replaces is revoked by a later one.
 export function forgetPhotos(keep) {
-  for (const [key, url] of photoUrls) {
+  const retire = (urls) => {
+    if (!urls) return;
+    retired.add(urls.full);
+    retired.add(urls.thumb);
+  };
+  for (const [key, held] of photoUrls) {
     if (keep.has(key)) continue;
-    URL.revokeObjectURL(url);
     photoUrls.delete(key);
+    if (held.urls) retire(held.urls);
+    else held.promise.then(retire);
+  }
+  for (const url of retired) {
+    if (shown(url)) continue;
+    URL.revokeObjectURL(url);
+    retired.delete(url);
   }
 }
 

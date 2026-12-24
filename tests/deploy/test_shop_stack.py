@@ -7463,11 +7463,14 @@ def test_owned_result_images(stack, world, shop_signed_in):
     # shop-doujinshi-covers: 検索's matches. Owned match, online: G1's cover
     # on the left, the mark on the right, neither saved. Add match, online: a
     # queued add with a 978 ISBN shows Amazon's image (the host routed here).
+    # An owned match with no stored 書影 (D, shelved here) shows Amazon's,
+    # sized as on a card (review I1).
     hosted = []
+    bare_isbn = _isbn_of(stack, world["d"])
 
     def host(route):
         hosted.append(route.request.url)
-        if route.request.url == _amazon_url(COVERED):
+        if route.request.url in (_amazon_url(COVERED), _amazon_url(bare_isbn)):
             route.fulfill(
                 body=FIXTURE_COVER.read_bytes(),
                 content_type="image/jpeg",
@@ -7483,7 +7486,10 @@ def test_owned_result_images(stack, world, shop_signed_in):
             "RETURNING op_id",
             (COVERED, f"{TITLE}G追加"),
         ).fetchone()
-    _images_run(page)  # the snapshot now holds the add
+        conn.execute(
+            "UPDATE 個別資料 SET status = 'shelved' WHERE id = %s", (world["d"],)
+        )
+    _images_run(page)  # the snapshot now holds the add and D's holding
     _open_search(page)
     page.fill("#search-input", f"{TITLE}G")
     owned_match = page.locator(
@@ -7495,6 +7501,19 @@ def test_owned_result_images(stack, world, shop_signed_in):
     assert owned_match.evaluate("(li) => li.firstElementChild.matches('img.cover')")
     assert owned_match.evaluate("(li) => li.lastElementChild.matches('img.mark')")
     status_online = owned_match.locator(".status").text_content()
+    page.fill("#search-input", f"{TITLE}D")
+    bare = page.locator('#search-results li[data-source="owned"]', has_text=f"{TITLE}D")
+    box = bare.locator(".cover-box")
+    expect(box.locator("img.cover")).to_be_visible()
+    expect(box.locator("img.amazon-mark")).to_be_visible()
+    width = "(el) => el.getBoundingClientRect().width"
+    assert box.evaluate(width) == 52
+    assert box.locator("img.amazon-mark").evaluate(width) == 16
+    box.locator("img.cover").click()
+    expect(page.locator("#full")).to_be_visible()
+    page.locator("#full").click()
+    expect(page.locator("#full")).to_be_hidden()
+    page.fill("#search-input", f"{TITLE}G")
     add_match = page.locator(f'#search-results li[data-op-id="{add_op}"]')
     expect(add_match).to_be_visible()
     expect(add_match.locator(".cover img")).to_be_visible()
@@ -10250,9 +10269,15 @@ def test_market_lists_doujinshi_by_circle(stack, world, doujinshi, shop_signed_i
     ).to_have_count(1)
     _covers_shown(page, doujinshi, covers, no_cover)
     # Already shelved elsewhere: shelved after the snapshot was read, so marking it
-    # bought ends in attention, and the copy stays shelved.
+    # bought ends in attention, and the copy stays shelved. The wanted one is
+    # made R-18 meanwhile, for its board line (the pass after the attention
+    # refreshes the snapshot).
     with psycopg.connect(stack["dsn"]) as conn:
         conn.execute("UPDATE 個別資料 SET status = 'shelved' WHERE id = %s", (pending,))
+        conn.execute(
+            "UPDATE 同人誌 SET 成人指定 = %s WHERE id = %s",
+            (R18, doujinshi["want_book"]),
+        )
     announced.locator("button.bought").click()
     sheet = page.locator("#bought-sheet")
     expect(sheet).to_be_visible()
@@ -10275,9 +10300,13 @@ def test_market_lists_doujinshi_by_circle(stack, world, doujinshi, shop_signed_i
     expect(_cart_button(page, want)).to_have_attribute("aria-pressed", "true")
     _open_board(page)
     expect(_board_line(page, want)).to_contain_text(DOUJINSHI_WANT)
-    # A board line shows its cover (shop-doujinshi-covers D8), and no mark.
-    expect(_board_line(page, want).locator("img.cover")).to_have_count(1)
-    expect(_board_line(page, want).locator("img.mark")).to_have_count(0)
+    # A board line shows its cover (shop-doujinshi-covers D8), and no mark;
+    # an R-18 one blurred until tapped (review I2).
+    line = _board_line(page, want)
+    expect(line.locator("img.cover")).to_have_count(1)
+    expect(line.locator("img.mark")).to_have_count(0)
+    expect(line.locator("button.cover-blur")).to_have_attribute("aria-pressed", "false")
+    assert _blurred(page, line)
     page.click("#board button[type=submit]")  # the store came from the filter
     _await_status(page, stack, want, "purchased")
     ((_, _total, _tax, _ops, items),) = _purchases(stack)
@@ -10319,6 +10348,23 @@ def _covers_shown(page, doujinshi, covers, no_cover: int) -> None:
     expect(full).to_be_visible()
     full.click()
     expect(full).to_be_hidden()
+    # Blurred too, before a tap, as its 検索 match and its row under the
+    # サークル (review I2).
+    _open_search(page)
+    page.fill("#search-input", DOUJINSHI_PENDING)
+    match = page.locator(
+        f'#search-results li[data-doujinshi-id="{doujinshi["pending_book"]}"]'
+    )
+    expect(match.locator("button.cover-blur")).to_have_attribute(
+        "aria-pressed", "false"
+    )
+    assert _blurred(page, match)
+    page.fill("#search-input", CIRCLE_ROMAJI)
+    row = _circle_book(page, doujinshi["circle"], doujinshi["pending_book"])
+    expect(row.locator("button.cover-blur")).to_have_attribute("aria-pressed", "false")
+    assert _blurred(page, row)
+    _from_menu(page, '[data-menu="list"]')
+    _preset(page, "market")
     # A tap clears it everywhere: clear, not full size.
     blur.click()
     expect(blur).to_have_attribute("aria-pressed", "true")
@@ -10326,9 +10372,6 @@ def _covers_shown(page, doujinshi, covers, no_cover: int) -> None:
     assert not _blurred(page, adult)
     _open_search(page)
     page.fill("#search-input", DOUJINSHI_PENDING)
-    match = page.locator(
-        f'#search-results li[data-doujinshi-id="{doujinshi["pending_book"]}"]'
-    )
     expect(match.locator("button.cover-blur")).to_have_attribute("aria-pressed", "true")
     assert not _blurred(page, match)
     # Search and circle browsing show it (the All ages one): its 検索 match

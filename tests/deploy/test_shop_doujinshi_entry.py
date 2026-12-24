@@ -744,6 +744,22 @@ def test_photo_offline_uploaded_later(
         expect(waiting).to_be_visible()
         expect(waiting.locator("img.cover")).to_have_count(1)
         expect(waiting).to_have_attribute("data-cover-source", "photo")
+        # Drawn from a 200 px thumbnail; full size shows the photo itself,
+        # 299 px wide (review M4).
+        natural = "(img) => img.complete ? img.naturalWidth : 0"
+        thumb = waiting.locator("img.cover")
+        page.wait_for_function(
+            f"(img) => ({natural})(img) > 0", arg=thumb.element_handle()
+        )
+        assert thumb.evaluate(natural) == 200
+        thumb.click()
+        shown = page.locator("#full img")
+        expect(page.locator("#full")).to_be_visible()
+        page.wait_for_function(
+            f"(img) => ({natural})(img) > 0", arg=shown.element_handle()
+        )
+        assert shown.evaluate(natural) == 299
+        page.locator("#full").click()
         page.close()
         # While it waits, nothing of it is in the bucket.
         assert _bucket_objects(stack) == before

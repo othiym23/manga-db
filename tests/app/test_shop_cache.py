@@ -184,9 +184,44 @@ const photos = Object.fromEntries((cache.photoKeys ?? (() => []))([
   { op_id: "c4", kind: "doujinshi_cover", payload: { entry_op_id: "e4", photo_key: "p4" },
     meta: { ids: { "同人誌_id": -7 }, "同人誌_id": 52 } },
 ]));
+// Review M3: a cover moved to 要確認 by a refused upload (sync.js
+// refusedItem: the write, its reason and refused_at), carrying the server id
+// its replay read; its entry was recorded, so nothing else names it.
+const attentionPhotos = Object.fromEntries(cache.photoKeys([
+  { op_id: "c5", kind: "doujinshi_cover", payload: { entry_op_id: "e5", photo_key: "p5" },
+    meta: { "同人誌_id": 63 }, reason: { message: "413" },
+    refused_at: "2026-12-24T00:00:00.000Z" },
+]));
+
+// Review M6: a waiting photo's object URLs, once it is no longer waiting,
+// are revoked only when no image on the page shows them.
+const revoked = [];
+const revoke = URL.revokeObjectURL;
+URL.revokeObjectURL = (url) => { revoked.push(url); revoke(url); };
+globalThis.__idb = { get: async (store) =>
+  (store === "photos" ? { bytes: new ArrayBuffer(1), type: "image/x-100x150" } : undefined) };
+const photoShown = await cache.photoUrl("p9");
+globalThis.document = { images: [{ src: photoShown.thumb, dataset: {} }] };
+cache.forgetPhotos(new Set());
+const revokedWhileShown = revoked.includes(photoShown.full);
+globalThis.document = { images: [] };
+cache.forgetPhotos(new Set());
+const revokedOnceGone = revoked.includes(photoShown.full);
+URL.revokeObjectURL = revoke;
+
+// Review M7: a 同人誌 cover whose download failed, drawn again with
+// `remember`, isn't downloaded again (each try is a rendition, then the
+// original).
+Object.defineProperty(navigator, "onLine", { value: true, configurable: true });
+const before = flight.options.length;
+const failedCover = { bucket: "doujinshi_cover_image", path: "9/fail.jpg", mime: "image/jpeg" };
+const drawn = [await cache.imageSrc(failedCover, { remember: true }),
+               await cache.imageSrc(failedCover, { remember: true })];
+const coverDownloads = flight.options.length - before;
 
 console.log(JSON.stringify({
   coverOrder, coverShape: withCovers.find((i) => i.bucket === "doujinshi_cover_image"), photos,
+  attentionPhotos, revokedWhileShown, revokedOnceGone, failedCover: { drawn, coverDownloads },
   owned: owned.map((i) => `${i.bucket}/${i.path}`), ownedShape: owned, sameKeys, keep,
   keptAfterPrune: kept.stored, lanes: { saved: lanes.result.saved, ...laneFlight },
   room: [hasRoom({ quota: 100, usage: 60 }, 4, 5), hasRoom({ quota: 100, usage: 60 }, 5, 5),
@@ -353,6 +388,26 @@ def test_photo_keys(answers):
     under the local id the cover was queued with after that, while the
     device's row still has it."""
     assert answers["photos"] == {"-3": "p1", "41": "p2", "-7": "p4", "52": "p4"}
+
+
+def test_photo_keys_attention(answers):
+    """A cover moved to 要確認 after its entry was recorded keeps its photo
+    under the server id its write carries (shop-doujinshi-covers review
+    M3)."""
+    assert answers["attentionPhotos"] == {"63": "p5"}
+
+
+def test_photo_urls_revoked_once_unshown(answers):
+    """A photo no longer waiting keeps its object URL while an image still
+    shows it, and gives it up at a later draw (review M6)."""
+    assert answers["revokedWhileShown"] is False
+    assert answers["revokedOnceGone"] is True
+
+
+def test_failed_cover_download_remembered(answers):
+    """A failed 同人誌 cover download is not asked again for the page's
+    life (review M7): one try, a rendition then the original."""
+    assert answers["failedCover"] == {"drawn": [None, None], "coverDownloads": 2}
 
 
 def test_room_check(answers):

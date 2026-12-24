@@ -410,16 +410,18 @@ const revealed = new Set();
 // kind "copy" (a shop_copy row) and "owned" (an isbn_holding row): the stored
 // 書影, else Amazon's image, and the 結合商標. "doujinshi" (a 同人誌_一覧,
 // doujinshi_purchase_list or circle_or_title_lookup row): the photo waiting
-// on the device ({photo: key}, D4), else its main cover; no mark; blurred
-// when its 成人指定 is adult. "add": none (its row draws cover.js coverNode).
+// on the device ({photo: key, fallback}, D4; `fallback`, its main cover, is
+// drawn when the photo's bytes are gone, review M1), else its main cover; no
+// mark; blurred when its 成人指定 is adult. "add": none (its row draws cover.js coverNode).
 export function rowImages(kind, row) {
   const none = { cover: null, mark: null, adult: false, doujinshiId: null };
   if (kind === "add" || !row) return none;
   if (kind === "doujinshi") {
     const id = row["同人誌_id"];
     const photo = doujinshiImages.photos.get(id);
+    const stored = doujinshiImages.covers.get(id) ?? null;
     return {
-      cover: photo ? { photo } : (doujinshiImages.covers.get(id) ?? null),
+      cover: photo ? { photo, fallback: stored } : stored,
       mark: null,
       adult: doujinshiImages.adult(row["成人指定"]),
       doujinshiId: id,
@@ -439,11 +441,23 @@ export function revealCover(doujinshiId) {
   }
 }
 
-// The image's URL: a waiting photo's from `photos`; else the saved copy's;
-// else, with `network`, imageSrc's download, shown and never stored.
-function urlOf(image, network) {
-  if (image.photo) return photoUrl(image.photo);
-  return network ? imageSrc(image) : imageUrl(imageKey(image));
+// What an image is drawn from, as {url, full, image}, or null: a waiting
+// photo's thumbnail (`full`, the photo itself, for the full-size view;
+// review M4), else, when its bytes are gone, its `fallback` (review M1); the
+// saved copy's; else, with `network`, imageSrc's download, shown and never
+// stored, and a failed one not asked again (review M7). `image` is the one
+// drawn.
+export async function imageSource(image, network) {
+  if (image.photo) {
+    const urls = await photoUrl(image.photo);
+    if (urls) return { url: urls.thumb, full: urls.full, image };
+    if (!image.fallback) return null;
+    image = image.fallback;
+  }
+  const url = await (network
+    ? imageSrc(image, { remember: true })
+    : imageUrl(imageKey(image)));
+  return url ? { url, full: null, image } : null;
 }
 
 // Adds an image to the card once it is read: the cover first, the mark
@@ -462,11 +476,13 @@ export async function addImage(
   { network = false, adult = false, doujinshiId = null } = {},
 ) {
   if (!image) return false;
-  const url = await urlOf(image, network);
-  if (!url) return false;
+  const source = await imageSource(image, network);
+  if (!source) return false;
+  image = source.image;
   const img = document.createElement("img");
   img.className = className;
-  img.src = url;
+  img.src = source.url;
+  if (source.full) img.dataset.fullSrc = source.full;
   img.alt = t(className === "cover" ? "cover" : "mark");
   img.tabIndex = 0;
   if (className !== "cover") {
