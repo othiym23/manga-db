@@ -22,7 +22,7 @@ SCRIPT = r"""
 Bun.plugin({ name: "stub", setup(build) {
   build.onLoad({ filter: /\/app\/shop\/auth\.js$/ }, () => ({ loader: "js",
     contents: "export const db = {}; export const REQUEST_TIMEOUT_MS = 1;" +
-      " export const timed = async () => ({}); export const leftAfterAuthError = async () => false;" +
+      " export const timed = async (build, ms) => { globalThis.timedMs = ms; return {}; }; export const leftAfterAuthError = async () => false;" +
       " export const authHeaders = async () => ({});" }));
   build.onLoad({ filter: /\/app\/shop\/idb\.js$/ }, () => ({ loader: "js",
     contents: "export const del = async () => {}; export const get = async () => {};" +
@@ -247,6 +247,8 @@ Object.defineProperty(globalThis.navigator, "storage", { configurable: true,
   value: { estimate: async () => ({ quota: 1000, usage: 0 }) } });
 cover.roomYes = await photo.roomFor(new ArrayBuffer(500));
 cover.roomNo = await photo.roomFor(new ArrayBuffer(501));
+await sync.uploadCover("7/x.jpg", { type: "image/jpeg", bytes: new ArrayBuffer(1) });
+cover.uploadTimeout = globalThis.timedMs;
 
 console.log(JSON.stringify({ dates, readings, duplicates, payloads, local, fields, undoable,
   reapplied, replies, cover }));
@@ -522,4 +524,5 @@ def test_cover_photo_rules(answers):
         "roomNoEstimate": True,
         "roomYes": True,
         "roomNo": False,
+        "uploadTimeout": 60000,
     }

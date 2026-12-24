@@ -2122,9 +2122,9 @@ migration, `20261224000700_doujinshi_cover.sql` (the function
    offline copy. Then, in this order:
    - Enter a test 同人誌 with a photo offline (airplane mode): open the entry
      form, tap the photo field, and take a photo. The photo shows in the form;
-     if you pick a 成人指定 other than 全年齢, it is blurred until you tap it
-     (「写真を表示」). Send the entry. The queue's count includes the entry and
-     its cover.
+     if you pick 成人向け（性） or 成人向け（暴力）, it is blurred until you tap
+     it (「写真を表示」). Send the entry. The queue's count includes the entry
+     and its cover.
    - Close the app, reopen it online, and 同期. The queue empties.
    - In Studio, check the cover: the table `同人誌_書影` has one row for the
      test
@@ -2150,9 +2150,12 @@ migration, `20261224000700_doujinshi_cover.sql` (the function
    DELETE FROM 同人誌_書影 WHERE 同人誌_id = <id>;
    ```
 
-Rolling back is `deploy:sync` of the previous shop files; the migration can stay
-(the old app never calls the function). A device already on IndexedDB version 2
-keeps its `photos` store, which the old app ignores.
+Rolling back the shop files alone breaks the app on a device already on
+IndexedDB version 2: the old idb.js opens version 1 against a version-2 database
+and gets `VersionError`, so it can't read its queue, snapshot or cart. Roll
+forward with a fix instead, or, in any rollback, keep idb.js at `VERSION = 2`
+with its `photos` step. The migration can stay either way (the old app never
+calls the function).
 
 ## Cutover from Airtable
 

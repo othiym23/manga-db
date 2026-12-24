@@ -551,6 +551,11 @@ async function replayUnbought({ payload: { id } }) {
 // once the entry is recorded, then attached with attach_doujinshi_cover.
 export const COVER_BUCKET = "doujinshi_cover_image";
 
+// A cover is 250-450 KB: the 15 s request timeout would need about 240 kbit/s
+// upstream, and a timeout stops the pass at the cover, holding back every
+// later write. So the upload gets a longer one of its own.
+export const COVER_UPLOAD_TIMEOUT_MS = 60_000;
+
 // A cover whose entry was refused waits in attention with it, keeping its
 // photo; app.js labels it from the code.
 const ENTRY_REFUSED = {
@@ -572,7 +577,7 @@ const PHOTO_MISSING = {
 // {status, body} (the body as text), or timed's {error, status: 0} when no
 // answer came. A plain fetch, so the reply read is the one captured live
 // (tests/deploy/fixtures/storage_duplicate.json), not a client's rewrap.
-function uploadCover(path, photo) {
+export function uploadCover(path, photo) {
   return timed(async (signal) => {
     const url = `${window.location.origin}/storage/v1/object/${COVER_BUCKET}/${path}`;
     const response = await fetch(url, {
@@ -586,7 +591,7 @@ function uploadCover(path, photo) {
       signal,
     });
     return { status: response.status, body: await response.text() };
-  }, REQUEST_TIMEOUT_MS);
+  }, COVER_UPLOAD_TIMEOUT_MS);
 }
 
 // What an upload's reply means for the cover: null once the object is there

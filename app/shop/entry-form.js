@@ -360,6 +360,9 @@ async function showPhoto() {
 // before. The 成人指定's clear view is reset (D22).
 async function takePhoto(file) {
   const line = $("#entry-photo-error");
+  const form = state;
+  if (!form) return;
+  // a photo reduced for this form stays with it
   say(line, null);
   let reduced;
   try {
@@ -372,14 +375,21 @@ async function takePhoto(file) {
     say(line, "entry.photoNoRoom");
     return;
   }
-  if (!state) return; // the form was left meanwhile
+  if (state !== form) return; // the form was left (or reopened) meanwhile
   const photo = {
     key: crypto.randomUUID(),
     type: reduced.type,
     sha256: await sha256Hex(reduced.bytes),
   };
-  await put("photos", { type: reduced.type, bytes: reduced.bytes }, photo.key);
-  if (!state) {
+  try {
+    await put("photos", { type: reduced.type, bytes: reduced.bytes }, photo.key);
+  } catch {
+    // QuotaExceededError, or any failed write: keep no photo.
+    del("photos", photo.key).catch(() => {});
+    if (state === form) say(line, "entry.photoNoRoom");
+    return;
+  }
+  if (state !== form) {
     del("photos", photo.key).catch(() => {});
     return;
   }

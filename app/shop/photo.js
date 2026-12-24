@@ -29,11 +29,12 @@ async function decodeUpright(file) {
 
 export async function reducePhoto(file) {
   const bitmap = await decodeUpright(file);
+  let canvas = null;
   try {
     const scale = Math.min(1, LONG_EDGE / Math.max(bitmap.width, bitmap.height));
     const width = Math.max(1, Math.round(bitmap.width * scale));
     const height = Math.max(1, Math.round(bitmap.height * scale));
-    const canvas = document.createElement("canvas");
+    canvas = document.createElement("canvas");
     canvas.width = width;
     canvas.height = height;
     const context = canvas.getContext("2d");
@@ -45,6 +46,8 @@ export async function reducePhoto(file) {
     return { type: blob.type, bytes: await blob.arrayBuffer(), width, height };
   } finally {
     bitmap.close?.();
+    // WebKit frees a canvas's backing store only at garbage collection.
+    if (canvas) canvas.width = canvas.height = 0;
   }
 }
 
