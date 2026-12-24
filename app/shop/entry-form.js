@@ -175,6 +175,10 @@ export async function openEntryForm({ circleId = null, from = "list" } = {}) {
     // photo is blurred again.
     state = { photo: null, ...draft, photoShown: false };
   } else {
+    // Opened from a circle, the form starts fresh, and the next save
+    // replaces the draft: its photo goes with it, or nothing would ever
+    // delete it from `photos`.
+    if (draft?.photo) del("photos", draft.photo.key).catch(() => {});
     const last = (await get("prefs", LAST_EVENT)) ?? null;
     const held = last && data.events.some((e) => e.id === last.即売会_id);
     const circle = data.circles.find((c) => c.id === circleId);

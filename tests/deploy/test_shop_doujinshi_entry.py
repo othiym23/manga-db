@@ -550,12 +550,22 @@ REFUSAL = {
 
 
 def test_entry_refused_kept_for_attention(stack, world, shop_signed_in):
-    """Scenario A refused entry is kept for attention, with its photo (D20):
-    the cover follows its entry into attention and keeps the photo on the
-    device; dismissing the entry dismisses the cover and deletes the photo."""
+    """Scenarios A refused entry is kept for attention, with its photo (D20);
+    No upload before the entry (An entered 同人誌's cover photo is uploaded
+    after it): online, the entry is refused, so it is never recorded, and
+    its cover follows it into attention without a Storage upload, keeping
+    the photo on the device; dismissing the entry dismisses the cover and
+    deletes the photo."""
     page = shop_signed_in
     route = "**/rest/v1/rpc/record_doujinshi"
     page.route(route, lambda r: r.fulfill(status=400, json=REFUSAL))
+    uploads = []
+
+    def upload(request):
+        if request.method == "POST" and f"/storage/v1/object/{BUCKET}/" in request.url:
+            uploads.append(request.url)
+
+    page.on("request", upload)
     try:
         _open_form(page)
         refused = f"{TITLE}拒否の本"
@@ -571,6 +581,8 @@ def test_entry_refused_kept_for_attention(stack, world, shop_signed_in):
             "#attention li[data-kind=doujinshi_cover]", has_text=refused
         )
         expect(cover).to_be_visible()
+        # The cover was replayed (it left the outbox) and uploaded nothing.
+        assert uploads == [], uploads
         # Moved to attention in the same transaction that took it out.
         assert _device_queues(page)["outbox"] == []
         (held,) = [
@@ -687,8 +699,9 @@ def _photo_entry(page, title: str) -> None:
 def test_photo_offline_uploaded_later(
     stack, world, doujinshi, shop_aal2_context, webkit
 ):
-    """Scenarios Photo taken offline, uploaded later; No upload before the
-    entry (An entered 同人誌's cover photo is uploaded after it)."""
+    """Scenario Photo taken offline, uploaded later (An entered 同人誌's
+    cover photo is uploaded after it). No upload before the entry is
+    test_entry_refused_kept_for_attention's: here, offline, none could be."""
     context = _shop_context(
         webkit, stack, storage_state=shop_aal2_context.storage_state()
     )
@@ -780,11 +793,13 @@ PHOTO_FILTER = (
 )
 
 
-def test_photo_blur(stack, world, shop_signed_in):
+def test_photo_blur(stack, world, doujinshi, shop_signed_in):
     """Scenarios Blurred once R-18 is chosen; All ages is clear (An adult
     cover photo is blurred in the form): the photo, a button labelled
     写真を表示, blurs at R-18; a tap shows it clear until the 成人指定
-    changes; All ages is clear."""
+    changes; All ages is clear. Then the form, left with its draft, is
+    opened from a circle: it starts fresh, and the draft's photo is deleted
+    with the draft (review, Important 2)."""
     page = shop_signed_in
     try:
         _open_form(page)
@@ -804,6 +819,25 @@ def test_photo_blur(stack, world, shop_signed_in):
         _rating(page, "All ages")
         expect(photo).not_to_have_class(re.compile(r"\badult\b"))
         assert "blur" not in page.evaluate(PHOTO_FILTER)
+
+        # Left with the draft (its photo kept), then opened from a circle.
+        for _ in range(50):
+            if (page.evaluate(READ_DRAFT) or {}).get("rating") == "指定なし":
+                break
+            page.wait_for_timeout(100)
+        (kept,) = page.evaluate(READ_PHOTOS)
+        assert page.evaluate(READ_DRAFT)["photo"]["key"] == kept
+        _from_menu(page, '[data-menu="search"]')
+        page.fill("#search-input", CIRCLE)
+        _circle(page, doujinshi["circle"]).locator("button.add-doujinshi").click()
+        expect(page.locator("#view-doujinshi")).to_be_visible()
+        expect(page.locator("#entry-chosen li", has_text=CIRCLE)).to_be_visible()
+        expect(photo).to_be_hidden()
+        for _ in range(50):
+            if not page.evaluate(READ_PHOTOS):
+                break
+            page.wait_for_timeout(100)
+        assert page.evaluate(READ_PHOTOS) == []
     finally:
         if page.locator("#view-doujinshi").is_visible():
             page.click("#entry-cancel")
