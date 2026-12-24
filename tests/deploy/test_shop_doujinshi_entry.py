@@ -443,12 +443,14 @@ def test_entry_checks_on_device(stack, world, doujinshi, shop_signed_in):
     assert _outbox(page) == []
 
     # Reloaded, the form comes back with what was typed.
-    page.wait_for_function(
+    shop_stack._poll_async(  # async, so not wait_for_function (#470)
+        page,
         "async () => (await ("
         + READ_DRAFT
         + ")())?.title === '"
         + f"{TITLE}確認の本"
-        + "'"
+        + "'",
+        "the draft was never stored",
     )
     # Left for 新刊 and relaunched, the app opens on 新刊, not on the form
     # (final review I1: a draft does not take over launch); 「同人誌を登録」
