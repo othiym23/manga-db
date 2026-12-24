@@ -55,5 +55,5 @@ No migration, no NDL request.
       `mise exec -- openspec validate doujinshi-photo-fixes --strict`.
 - [x] 3.2 A scenario → test table in the PR, for the 3 new scenarios and the
       changed ones.
-- [ ] 3.3 Gate 4 on the iPhone after `deploy:sync`: the second tap re-blurs.
-- [ ] 3.4 Archive with `/opsx:archive`.
+- [x] 3.3 Gate 4 on the iPhone after `deploy:sync`: the second tap re-blurs.
+- [x] 3.4 Archive with `/opsx:archive`.
