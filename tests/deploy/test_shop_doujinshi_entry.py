@@ -9,6 +9,8 @@ against a far-off clock would be refreshed on every request, rotating the
 shared context's refresh token.
 """
 
+import base64
+import hashlib
 import json
 import re
 from datetime import datetime
@@ -16,13 +18,14 @@ from pathlib import Path
 from urllib.parse import unquote
 from zoneinfo import ZoneInfo
 
+import owner_mfa
 import psycopg
 import pytest
 import requests
 from playwright.sync_api import expect
 
 from tests.deploy import test_shop_stack as shop_stack
-from tests.deploy.conftest import API, docker_available
+from tests.deploy.conftest import API, EMAIL, PASSWORD, docker_available, fresh_code
 from tests.deploy.make_cover_fixtures import COVER
 from tests.deploy.test_shop_stack import (
     _circle_book,
@@ -691,11 +694,14 @@ def _recorded(stack, title: str) -> bool:
         )
 
 
-def _photo_entry(page, title: str) -> None:
-    """Enters `title`, all ages, with the cover fixture as its photo."""
+def _photo_entry(page, title: str, status: str | None = None) -> None:
+    """Enters `title`, all ages, with the cover fixture as its photo, and
+    `status` (else the form's default, purchased)."""
     _open_form(page)
     page.fill("#entry-title", title)
     _rating(page, "All ages")
+    if status:
+        _status(page, status).click()
     _take_photo(page)
     _send(page)
 
@@ -705,7 +711,10 @@ def test_photo_offline_uploaded_later(
 ):
     """Scenario Photo taken offline, uploaded later (An entered 同人誌's
     cover photo is uploaded after it). No upload before the entry is
-    test_entry_refused_kept_for_attention's: here, offline, none could be."""
+    test_entry_refused_kept_for_attention's: here, offline, none could be.
+    And shop-doujinshi-covers' Entered offline, shown at once (the market
+    card shows the waiting photo) and Uploaded, then saved (the stored cover,
+    saved on the device, and no photo left)."""
     context = _shop_context(
         webkit, stack, storage_state=shop_aal2_context.storage_state()
     )
@@ -721,7 +730,7 @@ def test_photo_offline_uploaded_later(
         _sync_idle(page)
         context.set_offline(True)
         title = f"{TITLE}写真の本"
-        _photo_entry(page, title)
+        _photo_entry(page, title, "want")  # wanted: on the market list
         assert _kinds(page) == ["doujinshi", "doujinshi_cover"], _device_queues(page)
         (cover,) = [e for e in _outbox(page) if e["kind"] == "doujinshi_cover"]
         (entry,) = [e for e in _outbox(page) if e["kind"] == "doujinshi"]
@@ -729,6 +738,28 @@ def test_photo_offline_uploaded_later(
         assert cover["payload"]["mime"] == "image/jpeg"
         assert cover["created_at"] > entry["created_at"]
         assert page.evaluate(READ_PHOTOS) == [cover["payload"]["photo_key"]]
+        # Entered offline, shown at once: the card, a local row, shows the
+        # photo as its cover.
+        waiting = _card(page, entry["meta"]["ids"]["個別資料_id"])
+        expect(waiting).to_be_visible()
+        expect(waiting.locator("img.cover")).to_have_count(1)
+        expect(waiting).to_have_attribute("data-cover-source", "photo")
+        # Drawn from a 200 px thumbnail; full size shows the photo itself,
+        # 299 px wide (review M4).
+        natural = "(img) => img.complete ? img.naturalWidth : 0"
+        thumb = waiting.locator("img.cover")
+        page.wait_for_function(
+            f"(img) => ({natural})(img) > 0", arg=thumb.element_handle()
+        )
+        assert thumb.evaluate(natural) == 200
+        thumb.click()
+        shown = page.locator("#full img")
+        expect(page.locator("#full")).to_be_visible()
+        page.wait_for_function(
+            f"(img) => ({natural})(img) > 0", arg=shown.element_handle()
+        )
+        assert shown.evaluate(natural) == 299
+        page.locator("#full").click()
         page.close()
         # While it waits, nothing of it is in the bucket.
         assert _bucket_objects(stack) == before
@@ -746,9 +777,29 @@ def test_photo_offline_uploaded_later(
         stored = _object_bytes(stack, path)
         assert stored is not None and stored[:2] == b"\xff\xd8"  # a JPEG
         assert page.evaluate(READ_PHOTOS) == []
+        # Uploaded, then saved: the next sync saved the stored cover, which
+        # the server row's card shows.
+        shop_stack._await_keys(page, [f"{BUCKET}/{path}"])
+        assert f"{BUCKET}/{path}" in page.evaluate(shop_stack.IMAGE_KEYS)
+        _preset(page, "market")
+        card = _card(page, _copy_of(stack, title))
+        expect(card).to_be_visible()
+        expect(card.locator("img.cover")).to_have_count(1)
+        expect(card).not_to_have_attribute("data-cover-source", "photo")
     finally:
         _remove_objects(stack, added | (_bucket_objects(stack) - before))
         context.close()
+
+
+def _copy_of(stack, title: str) -> int:
+    """The id of the one copy of the 同人誌 titled `title`."""
+    with psycopg.connect(stack["dsn"]) as conn:
+        (copy_id,) = conn.execute(
+            "SELECT c.id FROM 個別資料 AS c JOIN 同人誌 AS d ON d.id = c.同人誌_id "
+            "WHERE d.title = %s",
+            (title,),
+        ).fetchone()
+    return copy_id
 
 
 # Storage's live replies to refused uploads (2.1, design D3).
@@ -762,8 +813,11 @@ def test_photo_upload_retried(stack, world, shop_signed_in):
     photo's upload refused, first with Storage's live row-level security
     reply (HTTP 400, statusCode "403"), then with a 500. Each time the cover
     stays queued with its photo, never in 要確認: the 403 is auth, which
-    signing in again cures (#516 withdrawn, design D3). Then 同期 uploads
-    and attaches it, once."""
+    signing in again cures (#516 withdrawn, design D3). Then the upload
+    goes through and its attach is refused with 40001 past its retries, so
+    the pass refreshes the snapshot: shop-doujinshi-covers' Recorded,
+    upload still waiting (the card, now the server's row, still shows the
+    photo). Then 同期 uploads and attaches it, once."""
     page = shop_signed_in
     before = _bucket_objects(stack)
     posts = []
@@ -788,11 +842,18 @@ def test_photo_upload_retried(stack, world, shop_signed_in):
         assert len(page.evaluate(READ_PHOTOS)) == 1
         assert _covers(stack, title) == []
 
+    def serialize(route):
+        route.fulfill(
+            status=409,
+            json={"code": "40001", "message": "test", "details": None, "hint": None},
+        )
+
+    attach = "**/rest/v1/rpc/attach_doujinshi_cover"
     storage = f"**/storage/v1/object/{BUCKET}/**"
     page.route(storage, refuse)
     title = f"{TITLE}再送の本"
     try:
-        _photo_entry(page, title)
+        _photo_entry(page, title, "want")  # wanted: on the market list
         for _ in range(200):
             if posts and _recorded(stack, title):
                 break
@@ -810,6 +871,20 @@ def test_photo_upload_retried(stack, world, shop_signed_in):
         assert len(posts) >= 2, posts  # an offline retry may add more
         still_queued()
         page.unroute(storage)
+        # Recorded, upload still waiting: the attach refused with 40001, a
+        # retry, after which the pass refreshes the snapshot.
+        page.route(attach, serialize)
+        _open_menu(page)
+        page.click("#send")
+        _sync_idle(page)
+        still_queued()
+        _from_menu(page, '[data-menu="list"]')
+        _preset(page, "market")
+        card = _card(page, _copy_of(stack, title))
+        expect(card).to_be_visible()
+        expect(card.locator("img.cover")).to_have_count(1)
+        expect(card).to_have_attribute("data-cover-source", "photo")
+        page.unroute(attach)
         _sync(page)
         added = _bucket_objects(stack) - before
         covers = _covers(stack, title)
@@ -817,7 +892,159 @@ def test_photo_upload_retried(stack, world, shop_signed_in):
         assert page.evaluate(READ_PHOTOS) == []
     finally:
         page.unroute(storage)
+        page.unroute(attach)
         _remove_objects(stack, _bucket_objects(stack) - before)
+
+
+# A cover photo as the entry form makes one (photo.js: long edge 1600 px,
+# JPEG at 0.85), drawn in the page: a gradient, seeded shapes, text and a
+# grain, so the JPEG is closer to a photographed cover than a flat fixture.
+# The repository is public, so no real cover is used. Returns base64.
+MAKE_PHOTO = """async ([width, height, quality]) => {
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const c = canvas.getContext("2d");
+  let seed = 7;
+  const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const g = c.createLinearGradient(0, 0, width, height);
+  g.addColorStop(0, "#f3d9e4");
+  g.addColorStop(1, "#6b7fb8");
+  c.fillStyle = g;
+  c.fillRect(0, 0, width, height);
+  for (let i = 0; i < 120; i++) {
+    c.fillStyle = `hsl(${rand() * 360} 60% ${30 + rand() * 50}%)`;
+    c.beginPath();
+    c.arc(rand() * width, rand() * height, 20 + rand() * 200, 0, 2 * Math.PI);
+    c.fill();
+  }
+  c.font = "bold 96px sans-serif";
+  c.fillStyle = "#222";
+  for (let i = 0; i < 8; i++) c.fillText("試験の同人誌 表紙", 80, 200 + i * 240);
+  const image = c.getImageData(0, 0, width, height);
+  for (let i = 0; i < image.data.length; i += 4) {
+    const n = (rand() - 0.5) * 24;
+    image.data[i] += n;
+    image.data[i + 1] += n;
+    image.data[i + 2] += n;
+  }
+  c.putImageData(image, 0, 0);
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  let text = "";
+  for (const b of bytes) text += String.fromCharCode(b);
+  return { type: blob.type, b64: btoa(text) };
+}"""
+
+# The two reads cache.js makes of a 同人誌's cover (shop-doujinshi-covers D1,
+# D9), through the app's own client at aal2: the snapshot source's query and
+# storage-js's download with the 600 px transform.
+APP_READS = """async (path) => {
+  const { db } = await import("/shop/auth.js");
+  const table = await db
+    .from("同人誌_書影")
+    .select("同人誌_id, image_path, image_mime")
+    .eq("is_main", true)
+    .order("同人誌_id");
+  const got = await db.storage
+    .from("doujinshi_cover_image")
+    .download(path, { transform: { width: 600 } });
+  let dims = null;
+  if (got.data) {
+    const bitmap = await createImageBitmap(got.data);
+    dims = [bitmap.width, bitmap.height];
+  }
+  return {
+    table: { status: table.status, error: table.error, data: table.data },
+    download: {
+      error: got.error ? String(got.error.message ?? got.error) : null,
+      type: got.data?.type ?? null,
+      size: got.data?.size ?? null,
+      dims,
+    },
+  };
+}"""
+
+COVER_READS = Path(__file__).parent / "fixtures" / "doujinshi_cover_reads.json"
+
+
+def test_cover_reads_captured(stack, world, doujinshi, owner, shop_signed_in):
+    """Task 2.1 (design D9): the 同人誌_書影 main-cover read and the 600 px
+    download from doujinshi_cover_image, as the aal2 owner, against the
+    shapes captured live in fixtures/doujinshi_cover_reads.json (which
+    tests/app/test_shop_cache.py feeds to cache.js). One main and one other
+    cover, so the filter is seen to apply."""
+    page = shop_signed_in
+    made = page.evaluate(MAKE_PHOTO, [1600, 2263, 0.85])
+    photo = base64.b64decode(made["b64"])
+    digest = hashlib.sha256(photo).hexdigest()
+    with psycopg.connect(stack["dsn"]) as conn:
+        (book,) = conn.execute(
+            "INSERT INTO 同人誌 (title, 典拠形アクセス・ポイント, 成人指定) "
+            "VALUES (%s, %s, '指定なし') RETURNING id",
+            (f"{TITLE}書影の本", f"{TITLE}書影の本"),
+        ).fetchone()
+        conn.execute(
+            "INSERT INTO 同人誌_サークル (同人誌_id, サークル_id, display_order) "
+            "VALUES (%s, %s, 1)",
+            (book, doujinshi["circle"]),
+        )
+    main, other = f"{book}/{digest}.jpg", f"{book}/{'0' * 64}.jpg"
+    try:
+        for path in (main, other):
+            shop_stack._upload(stack, BUCKET, path, photo, "image/jpeg")
+        with psycopg.connect(stack["dsn"]) as conn:
+            for path, is_main in ((main, True), (other, False)):
+                conn.execute(
+                    "INSERT INTO 同人誌_書影 (同人誌_id, image_path, image_mime, is_main) "
+                    "VALUES (%s, %s, 'image/jpeg', %s)",
+                    (book, path, is_main),
+                )
+        anon = stack["keys"]["ANON_KEY"]
+        token = owner_mfa.sign_in_aal2(API, anon, EMAIL, PASSWORD, fresh_code(owner))[
+            "access_token"
+        ]
+        auth = {"apikey": anon, "Authorization": f"Bearer {token}"}
+        rest = requests.get(
+            f"{API}/rest/v1/同人誌_書影",
+            params={
+                "select": "同人誌_id,image_path,image_mime",
+                "is_main": "eq.true",
+                "同人誌_id": f"eq.{book}",
+            },
+            headers=auth,
+            timeout=20,
+        )
+        render = requests.get(
+            f"{API}/storage/v1/render/image/authenticated/{BUCKET}/{main}",
+            params={"width": 600},
+            headers=auth,
+            timeout=20,
+        )
+        app = page.evaluate(APP_READS, main)
+        mine = [r for r in app["table"]["data"] or [] if r["同人誌_id"] == book]
+        captured = json.loads(COVER_READS.read_text())
+        # PostgREST: only the main cover, in the captured row shape.
+        assert rest.status_code == 200, rest.text
+        assert rest.headers["content-type"] == captured["rest"]["content_type"]
+        assert rest.json() == [
+            {"同人誌_id": book, "image_path": main, "image_mime": "image/jpeg"}
+        ]
+        assert [set(r) for r in rest.json()] == [
+            set(r) for r in captured["rest"]["body"]
+        ]
+        # Storage: the 600 px rendition, a JPEG, readable at aal2.
+        assert render.status_code == 200, render.text
+        assert render.headers["content-type"] == captured["render"]["content_type"]
+        # The app's client gets the same rows and a 600 px wide image.
+        mine = [r for r in app["table"]["data"] or [] if r["同人誌_id"] == book]
+        assert app["table"]["error"] is None and mine == rest.json()
+        download = app["download"]
+        assert download["error"] is None, download
+        assert download["type"] == captured["app"]["download"]["type"]
+        assert download["dims"][0] == 600 and download["size"] == len(render.content)
+    finally:
+        _remove_objects(stack, {main, other})
 
 
 # Empties the `photos` store: the photo lost from the device.

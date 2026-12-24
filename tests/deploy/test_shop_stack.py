@@ -7426,7 +7426,9 @@ def test_owned_result_images(stack, world, shop_signed_in):
     """Scenarios (client/shopping-pwa: An owned result shows its cover and
     mark) Owned, online; Owned, offline, not saved; Owned, offline, saved;
     (Owned covers are kept on the device) Not started by itself; Saved after
-    a sync; Resumed after a reload."""
+    a sync; Resumed after a reload. And shop-doujinshi-covers' (検索's owned
+    and add matches show a cover) Owned match, online; Owned match, offline,
+    not saved; Add match, online; Add match, offline."""
     page = shop_signed_in
     page.add_init_script(PERSIST_SPY)
     page.add_init_script(IMAGES_SEEN)
@@ -7458,6 +7460,70 @@ def test_owned_result_images(stack, world, shop_signed_in):
     assert f"cover_image/shop-test/{_a1_manifestation(stack, world)}.png" in stored
     assert not {keys["cover1"], keys["cover2"]} & set(stored), stored
     assert not [u for u in early if g["cover2"] in u], early
+    # shop-doujinshi-covers: 検索's matches. Owned match, online: G1's cover
+    # on the left, the mark on the right, neither saved. Add match, online: a
+    # queued add with a 978 ISBN shows Amazon's image (the host routed here).
+    # An owned match with no stored 書影 (D, shelved here) shows Amazon's,
+    # sized as on a card (review I1).
+    hosted = []
+    bare_isbn = _isbn_of(stack, world["d"])
+
+    def host(route):
+        hosted.append(route.request.url)
+        if route.request.url in (_amazon_url(COVERED), _amazon_url(bare_isbn)):
+            route.fulfill(
+                body=FIXTURE_COVER.read_bytes(),
+                content_type="image/jpeg",
+                headers=COVER_CORS,
+            )
+        else:
+            _placeholder(route)
+
+    page.route(COVER_ROUTE, host)
+    with psycopg.connect(stack["dsn"]) as conn:
+        (add_op,) = conn.execute(
+            "INSERT INTO shop_add (op_id, isbn, title) VALUES (gen_random_uuid(), %s, %s) "
+            "RETURNING op_id",
+            (COVERED, f"{TITLE}G追加"),
+        ).fetchone()
+        conn.execute(
+            "UPDATE 個別資料 SET status = 'shelved' WHERE id = %s", (world["d"],)
+        )
+    _images_run(page)  # the snapshot now holds the add and D's holding
+    _open_search(page)
+    page.fill("#search-input", f"{TITLE}G")
+    owned_match = page.locator(
+        '#search-results li[data-source="owned"]', has_text=f"{TITLE}G 1"
+    )
+    expect(owned_match).to_be_visible()
+    expect(owned_match.locator("img.cover")).to_have_count(1)
+    expect(owned_match.locator("img.mark")).to_have_count(1)
+    assert owned_match.evaluate("(li) => li.firstElementChild.matches('img.cover')")
+    assert owned_match.evaluate("(li) => li.lastElementChild.matches('img.mark')")
+    status_online = owned_match.locator(".status").text_content()
+    page.fill("#search-input", f"{TITLE}D")
+    bare = page.locator('#search-results li[data-source="owned"]', has_text=f"{TITLE}D")
+    box = bare.locator(".cover-box")
+    expect(box.locator("img.cover")).to_be_visible()
+    expect(box.locator("img.amazon-mark")).to_be_visible()
+    width = "(el) => el.getBoundingClientRect().width"
+    assert box.evaluate(width) == 52
+    assert box.locator("img.amazon-mark").evaluate(width) == 16
+    box.locator("img.cover").click()
+    expect(page.locator("#full")).to_be_visible()
+    page.locator("#full").click()
+    expect(page.locator("#full")).to_be_hidden()
+    page.fill("#search-input", f"{TITLE}G")
+    add_match = page.locator(f'#search-results li[data-op-id="{add_op}"]')
+    expect(add_match).to_be_visible()
+    expect(add_match.locator(".cover img")).to_be_visible()
+    for _ in range(50):  # the img is shown before its request is routed
+        if _amazon_url(COVERED) in hosted:
+            break
+        page.wait_for_timeout(100)
+    assert _amazon_url(COVERED) in hosted
+    assert not {keys["cover1"], keys["mark"]} & set(page.evaluate(IMAGE_KEYS))
+    _open_scan(page)
     # 2. Offline, not saved: no image, no placeholder; band, title and ISBN.
     page.context.set_offline(True)
     try:
@@ -7473,8 +7539,24 @@ def test_owned_result_images(stack, world, shop_signed_in):
         assert held.evaluate("(c) => [...c.children].map((e) => e.className)") == [
             "body"
         ]
+        # Owned match, offline, not saved; Add match, offline: no image, no
+        # placeholder on the owned match, its title and status as online; no
+        # request for the add's image, and no image in its box.
+        asked_before = len(hosted)
+        _open_search(page)
+        page.fill("#search-input", "")
+        page.fill("#search-input", f"{TITLE}G")
+        expect(owned_match.locator(".title")).to_have_text(f"{TITLE}G 1")
+        expect(owned_match.locator(".status")).to_have_text(status_online)
+        expect(add_match).to_be_visible()
+        expect(owned_match.locator("img, .cover")).to_have_count(0)
+        expect(add_match.locator("img")).to_have_count(0)
+        page.wait_for_timeout(500)
+        assert len(hosted) == asked_before, hosted
+        _open_scan(page)
     finally:
         page.context.set_offline(False)
+    page.unroute(COVER_ROUTE, host)
     # 3. 表紙を保存, with G2's cover failing: persist() asked; G1's cover and
     # the mark saved, not G2's.
     fail_g2 = re.compile(rf"/storage/v1/.*/cover_image/{re.escape(g['cover2'])}")
@@ -10085,6 +10167,54 @@ def doujinshi(stack, world):
     return _doujinshi(stack)
 
 
+R18 = "成人向け（性）"
+DOUJINSHI_BUCKET = "doujinshi_cover_image"
+
+
+def _doujinshi_covers(stack, doujinshi) -> dict:
+    """Covers for the 同人誌 world (shop-doujinshi-covers): the wanted 同人誌
+    an All ages main cover; the pending one made R-18 (成人向け（性）) with a
+    main cover and a second one, not main; the owned one none. The objects
+    are put at fixed paths (overwritten each run). Returns their image keys
+    by 同人誌 ("want", "pending") and the second cover's ("other")."""
+    out = {}
+    with psycopg.connect(stack["dsn"]) as conn:
+        conn.execute(
+            "UPDATE 同人誌 SET 成人指定 = %s WHERE id = %s",
+            (R18, doujinshi["pending_book"]),
+        )
+        for key, book, main in (
+            ("want", doujinshi["want_book"], True),
+            ("pending", doujinshi["pending_book"], True),
+            ("other", doujinshi["pending_book"], False),
+        ):
+            path = f"shop-test/{key}.png"
+            _upload(stack, DOUJINSHI_BUCKET, path, _png(), "image/png")
+            conn.execute(
+                "INSERT INTO 同人誌_書影 (同人誌_id, image_path, image_mime, is_main) "
+                "VALUES (%s, %s, 'image/png', %s)",
+                (book, path, main),
+            )
+            out[key] = f"{DOUJINSHI_BUCKET}/{path}"
+    return out
+
+
+# The computed filter of the first img.cover inside `el` (a card, row or
+# line). WebKit once answered "" for it (2026-12-24, cause not found), so
+# _blurred waits for a value.
+IMG_FILTER = "(el) => getComputedStyle(el.querySelector('img.cover')).filter"
+
+
+def _blurred(page, el) -> bool:
+    """Whether `el`'s cover is drawn blurred, once its filter is computed."""
+    for _ in range(50):
+        value = el.evaluate(IMG_FILTER)
+        if value:
+            return "blur" in value
+        page.wait_for_timeout(100)
+    raise AssertionError(f"no computed filter for {el}")
+
+
 def _circle(page, circle_id: int):
     # The section: its 「同人誌を登録」 button carries the id too.
     return page.locator(f'#circle-results section.circle[data-circle-id="{circle_id}"]')
@@ -10103,8 +10233,14 @@ def _group_of(page, copy_id: int):
 
 def test_market_lists_doujinshi_by_circle(stack, world, doujinshi, shop_signed_in):
     """Also Scenario An announced 同人誌 at the market, and Already shelved
-    elsewhere (doujinshi-entry D12, D17)."""
+    elsewhere (doujinshi-entry D12, D17). And shop-doujinshi-covers'
+    scenarios A market card shows its cover; No cover, no placeholder; All
+    ages is clear; Blurred on the market card; A tap clears it everywhere;
+    Full size only once clear; Blurred again after reopening; Full size on
+    tap; Search and circle browsing show it; A board line shows its cover."""
     page = shop_signed_in
+    covers = _doujinshi_covers(stack, doujinshi)
+    no_cover = _second_circle(stack)
     _fresh(page)
     want, pending = doujinshi["want"], doujinshi["pending"]
     # Not on the want list.
@@ -10131,10 +10267,17 @@ def test_market_lists_doujinshi_by_circle(stack, world, doujinshi, shop_signed_i
             f'/following-sibling::article[@data-copy-id="{pending}"]'
         )
     ).to_have_count(1)
+    _covers_shown(page, doujinshi, covers, no_cover)
     # Already shelved elsewhere: shelved after the snapshot was read, so marking it
-    # bought ends in attention, and the copy stays shelved.
+    # bought ends in attention, and the copy stays shelved. The wanted one is
+    # made R-18 meanwhile, for its board line (the pass after the attention
+    # refreshes the snapshot).
     with psycopg.connect(stack["dsn"]) as conn:
         conn.execute("UPDATE 個別資料 SET status = 'shelved' WHERE id = %s", (pending,))
+        conn.execute(
+            "UPDATE 同人誌 SET 成人指定 = %s WHERE id = %s",
+            (R18, doujinshi["want_book"]),
+        )
     announced.locator("button.bought").click()
     sheet = page.locator("#bought-sheet")
     expect(sheet).to_be_visible()
@@ -10157,6 +10300,13 @@ def test_market_lists_doujinshi_by_circle(stack, world, doujinshi, shop_signed_i
     expect(_cart_button(page, want)).to_have_attribute("aria-pressed", "true")
     _open_board(page)
     expect(_board_line(page, want)).to_contain_text(DOUJINSHI_WANT)
+    # A board line shows its cover (shop-doujinshi-covers D8), and no mark;
+    # an R-18 one blurred until tapped (review I2).
+    line = _board_line(page, want)
+    expect(line.locator("img.cover")).to_have_count(1)
+    expect(line.locator("img.mark")).to_have_count(0)
+    expect(line.locator("button.cover-blur")).to_have_attribute("aria-pressed", "false")
+    assert _blurred(page, line)
     page.click("#board button[type=submit]")  # the store came from the filter
     _await_status(page, stack, want, "purchased")
     ((_, _total, _tax, _ops, items),) = _purchases(stack)
@@ -10166,6 +10316,87 @@ def test_market_lists_doujinshi_by_circle(stack, world, doujinshi, shop_signed_i
             "SELECT count(*) FROM purchase_item WHERE 個別資料_id = %s", (want,)
         ).fetchone()
     assert lines == 1
+
+
+def _covers_shown(page, doujinshi, covers, no_cover: int) -> None:
+    """shop-doujinshi-covers' market, 検索 and circle scenarios, from the
+    market list with _doujinshi_covers' world saved on the device; ends on
+    the market list."""
+    want, pending = doujinshi["want"], doujinshi["pending"]
+    _await_keys(page, [covers["want"], covers["pending"]])
+    # A market card shows its cover; All ages is clear; a 同人誌 shows no
+    # mark.
+    card = _card(page, want)
+    expect(card.locator("img.cover")).to_have_count(1)
+    expect(card.locator(".cover-blur")).to_have_count(0)
+    expect(card.locator("img.mark")).to_have_count(0)
+    assert not _blurred(page, card)
+    # No cover, no placeholder.
+    bare = _card(page, no_cover)
+    expect(bare).to_be_visible()
+    expect(bare.locator("img, .cover, .cover-box, .cover-blur")).to_have_count(0)
+    # Blurred on the market card: a control VoiceOver reads as 表紙を表示,
+    # not pressed.
+    adult = _card(page, pending)
+    blur = adult.locator("button.cover-blur")
+    expect(blur).to_have_attribute("aria-label", "表紙を表示")
+    expect(blur).to_have_attribute("aria-pressed", "false")
+    assert _blurred(page, adult)
+    # Full size on tap, for the All ages cover.
+    full = page.locator("#full")
+    card.locator("img.cover").click()
+    expect(full).to_be_visible()
+    full.click()
+    expect(full).to_be_hidden()
+    # Blurred too, before a tap, as its 検索 match and its row under the
+    # サークル (review I2).
+    _open_search(page)
+    page.fill("#search-input", DOUJINSHI_PENDING)
+    match = page.locator(
+        f'#search-results li[data-doujinshi-id="{doujinshi["pending_book"]}"]'
+    )
+    expect(match.locator("button.cover-blur")).to_have_attribute(
+        "aria-pressed", "false"
+    )
+    assert _blurred(page, match)
+    page.fill("#search-input", CIRCLE_ROMAJI)
+    row = _circle_book(page, doujinshi["circle"], doujinshi["pending_book"])
+    expect(row.locator("button.cover-blur")).to_have_attribute("aria-pressed", "false")
+    assert _blurred(page, row)
+    _from_menu(page, '[data-menu="list"]')
+    _preset(page, "market")
+    # A tap clears it everywhere: clear, not full size.
+    blur.click()
+    expect(blur).to_have_attribute("aria-pressed", "true")
+    expect(full).to_be_hidden()
+    assert not _blurred(page, adult)
+    _open_search(page)
+    page.fill("#search-input", DOUJINSHI_PENDING)
+    expect(match.locator("button.cover-blur")).to_have_attribute("aria-pressed", "true")
+    assert not _blurred(page, match)
+    # Search and circle browsing show it (the All ages one): its 検索 match
+    # and its row under the サークル.
+    page.fill("#search-input", DOUJINSHI_WANT)
+    found = page.locator(
+        f'#search-results li[data-doujinshi-id="{doujinshi["want_book"]}"]'
+    )
+    expect(found.locator("img.cover")).to_have_count(1)
+    expect(found.locator("img.mark")).to_have_count(0)
+    page.fill("#search-input", CIRCLE_ROMAJI)
+    row = _circle_book(page, doujinshi["circle"], doujinshi["want_book"])
+    expect(row.locator("img.cover")).to_have_count(1)
+    # Full size only once clear: the cleared cover, tapped again on the card.
+    _from_menu(page, '[data-menu="list"]')
+    _preset(page, "market")
+    adult.locator("img.cover").click()
+    expect(full).to_be_visible()
+    full.click()
+    expect(full).to_be_hidden()
+    # Blurred again after reopening.
+    _fresh(page)
+    _preset(page, "market")
+    expect(blur).to_have_attribute("aria-pressed", "false")
+    assert _blurred(page, adult)
 
 
 def _second_circle(stack) -> int:
@@ -10269,12 +10500,96 @@ def test_circle_placement(stack, world, doujinshi, shop_signed_in):
     expect(placement).to_contain_text(f"{MARKET} 109")
 
 
+# Deletes up to `n` stored book images that the list's copies name (their
+# 書影 and marks, from the shop_copy snapshot; an earlier test's images may
+# still be saved, and a run never fetches those again), and every 同人誌
+# cover (an earlier test's, at the same fixed paths, may still be there);
+# resolves the book images' keys.
+DROP_STORED = """(n) => new Promise((resolve, reject) => {
+  const open = indexedDB.open("shop");
+  open.onerror = () => reject(open.error);
+  open.onsuccess = () => {
+    const t = open.result.transaction(["images", "snapshot"], "readwrite");
+    const store = t.objectStore("images");
+    let dropped = [];
+    const copies = t.objectStore("snapshot").get("shop_copy");
+    copies.onsuccess = () => {
+      const named = new Set();
+      for (const row of copies.result?.rows ?? []) {
+        if (row.cover_path) named.add(`cover_image/${row.cover_path}`);
+        if (row.mark_path) named.add(`composite_mark/${row.mark_path}`);
+      }
+      const request = store.getAllKeys();
+      request.onsuccess = () => {
+        dropped = request.result.filter((key) => named.has(key)).sort().slice(0, n);
+        for (const key of dropped) store.delete(key);
+        for (const key of request.result) {
+          if (key.startsWith("doujinshi_cover_image/")) store.delete(key);
+        }
+      };
+    };
+    t.oncomplete = () => { open.result.close(); resolve(dropped); };
+    t.onerror = () => reject(t.error);
+  };
+})"""
+
+
+# The 同人誌_書影 rows of the device's snapshot.
+SNAPSHOT_COVERS = """() => new Promise((resolve, reject) => {
+  const open = indexedDB.open("shop");
+  open.onerror = () => reject(open.error);
+  open.onsuccess = () => {
+    const request = open.result.transaction("snapshot").objectStore("snapshot").get("同人誌_書影");
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => { open.result.close(); resolve(request.result?.rows ?? []); };
+  };
+})"""
+
+
 def test_circles_offline(stack, world, doujinshi, shop_signed_in):
+    """Also shop-doujinshi-covers' Counted in the image line and Offline at
+    the venue: once a whole images run is over, two 同人誌 covers are added
+    and three of the world's book images (a1's 書影, its two marks) dropped
+    from the device, and the next run counts five to save; then, offline,
+    the market list and circle browsing show the covers."""
     page = shop_signed_in
+    page.add_init_script(IMAGES_SEEN)
     context = page.context
     _fresh(page)
     _preset(page, "market")
     _shows(page, [doujinshi["want"]])  # the snapshot holds this world
+
+    # The covers added and three book images dropped while Storage refuses
+    # every download, until the snapshot holds the covers: runs meanwhile
+    # (the app syncs on its own too) save nothing, so the run counted below
+    # starts with all five unsaved, whichever run it is.
+    def refuse(route):
+        route.fulfill(status=500, body="")
+
+    _images_run(page)  # the world's book images saved first
+    page.route(STORAGE_ROUTE, refuse)
+    try:
+        covers = _doujinshi_covers(stack, doujinshi)
+        dropped = page.evaluate(DROP_STORED, 3)
+        assert len(dropped) == 3, dropped
+        for _ in range(5):
+            _images_run(page)
+            if len(page.evaluate(SNAPSHOT_COVERS)) >= 2:
+                break
+        assert len(page.evaluate(SNAPSHOT_COVERS)) >= 2
+    finally:
+        page.unroute(STORAGE_ROUTE, refuse)
+    start = page.evaluate("() => window.__imagesSeen.length")
+    _images_run(page)
+    seen = page.evaluate("(start) => window.__imagesSeen.slice(start)", start)
+    counting = re.compile(r"^画像を保存中 (\d+) / (\d+)$")
+    saved, total = map(
+        int, next(counting.match(t) for t in seen if counting.match(t)).groups()
+    )
+    assert total - saved == 5, seen
+    assert set(dropped) | {covers["want"], covers["pending"]} <= set(
+        page.evaluate(IMAGE_KEYS)
+    )
     with psycopg.connect(stack["dsn"]) as conn:
         stand_ins = [
             r[0] for r in conn.execute("SELECT サークル_id FROM stand_in_circle")
@@ -10291,6 +10606,16 @@ def test_circles_offline(stack, world, doujinshi, shop_signed_in):
         expect(_circle(page, circle)).to_be_visible()
         for stand_in in stand_ins:
             expect(_circle(page, stand_in)).to_have_count(0)
+        # Offline at the venue: saved covers show, on circle rows and on the
+        # market list, the adult one still blurred.
+        row = _circle_book(page, circle, doujinshi["want_book"])
+        expect(row.locator("img.cover")).to_have_count(1)
+        _from_menu(page, '[data-menu="list"]')
+        _preset(page, "want")
+        _preset(page, "market")
+        expect(_card(page, doujinshi["want"]).locator("img.cover")).to_have_count(1)
+        adult = _card(page, doujinshi["pending"]).locator("button.cover-blur img.cover")
+        expect(adult).to_have_count(1)
     finally:
         context.set_offline(False)
 

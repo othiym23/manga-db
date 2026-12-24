@@ -11,6 +11,12 @@ from pathlib import Path
 import pytest
 
 CACHE_JS = Path(__file__).resolve().parents[2] / "app" / "shop" / "cache.js"
+COVER_READS = (
+    Path(__file__).resolve().parents[1]
+    / "deploy"
+    / "fixtures"
+    / "doujinshi_cover_reads.json"
+)
 
 # auth.js needs the vendored supabase-js and config.js, idb.js IndexedDB:
 # both are swapped for stubs that read globalThis.__db and __idb.
@@ -62,9 +68,14 @@ globalThis.createImageBitmap = async (blob) => {
   return { width: w, height: h, close() {} };
 };
 
-const { cacheImages, hasRoom, imagesOf, keepKeys, ownedImagesOf, pruneImages } = await import(
-  process.argv[1]
-);
+const cache = await import(process.argv[1]);
+const { cacheImages, hasRoom, imagesOf, keepKeys, ownedImagesOf, pruneImages } = cache;
+// The live 同人誌_書影 reply (fixtures/doujinshi_cover_reads.json, task 2.1)
+// and a second 同人誌's main cover.
+const coverRows = [
+  ...JSON.parse(process.argv[2]).rest.body,
+  { "同人誌_id": 99, image_path: "99/b.png", image_mime: "image/png" },
+];
 const image = (path) => ({ bucket: "cover_image", path, mime: null });
 
 // have: keys already stored; paths: listed; room: puts accepted before
@@ -111,6 +122,10 @@ const rows = [
 ];
 const listed = imagesOf(rows);
 const order = listed.map((i) => `${i.bucket}/${i.path}`);
+// The 同人誌 covers (shop-doujinshi-covers D3): stored images, sorted among
+// them, before Amazon's.
+const withCovers = imagesOf(rows, coverRows);
+const coverOrder = withCovers.map((i) => `${i.bucket}/${i.path}`);
 const quota = await run({ have: [], paths: listed, room: 2 });
 
 // "No image": the placeholder is recorded, counted, and asked again after 24 h.
@@ -145,16 +160,74 @@ const owned = ownedImagesOf(holdings);
 const sameKeys = imagesOf([holdings[0], holdings[2]]).map((i) => `${i.bucket}/${i.path}`);
 // keepKeys: a list copy's cover, an owned holding's cover; not a stray one.
 const copies = [{ cover_path: "c/listed.jpg", mark_path: null, isbn: null }];
-const keep = keepKeys(holdings, copies);
+const keep = keepKeys(holdings, copies, coverRows);
 const kept = await run({ have: ["cover_image/c/listed.jpg", "cover_image/c/owned.jpg",
-                                "cover_image/c/stray.jpg"], paths: [] });
+                                "cover_image/c/stray.jpg", "doujinshi_cover_image/99/b.png",
+                                "doujinshi_cover_image/99/old.png"], paths: [] });
 await pruneImages(keep);
 flight.most = 0;
 flight.options.length = 0;
 const lanes = await run({ have: [], paths: names(8, "lane"), options: { lanes: 1 } });
 const laneFlight = { most: flight.most, options: [...flight.options] };
 
+// The waiting photos (D4): an entry still queued gives its local id; a cover
+// whose entry was recorded gives the server id its write learned (meta); a
+// cover with neither, nothing.
+const photos = Object.fromEntries((cache.photoKeys ?? (() => []))([
+  { op_id: "e1", kind: "doujinshi", payload: {}, meta: { ids: { "同人誌_id": -3 } } },
+  { op_id: "c1", kind: "doujinshi_cover", payload: { entry_op_id: "e1", photo_key: "p1" } },
+  { op_id: "c2", kind: "doujinshi_cover", payload: { entry_op_id: "e2", photo_key: "p2" },
+    meta: { "同人誌_id": 41 } },
+  { op_id: "c3", kind: "doujinshi_cover", payload: { entry_op_id: "e3", photo_key: "p3" } },
+  // Its entry recorded, the cover still names the local id it was queued
+  // with, which the device's row keeps until the snapshot is refreshed.
+  { op_id: "c4", kind: "doujinshi_cover", payload: { entry_op_id: "e4", photo_key: "p4" },
+    meta: { ids: { "同人誌_id": -7 }, "同人誌_id": 52 } },
+]));
+// Review M3: a cover moved to 要確認 by a refused upload (sync.js
+// refusedItem: the write, its reason and refused_at), carrying the server id
+// its replay read; its entry was recorded, so nothing else names it.
+const attentionPhotos = Object.fromEntries(cache.photoKeys([
+  { op_id: "c5", kind: "doujinshi_cover", payload: { entry_op_id: "e5", photo_key: "p5" },
+    meta: { "同人誌_id": 63 }, reason: { message: "413" },
+    refused_at: "2026-12-24T00:00:00.000Z" },
+]));
+
+// Review M6: a waiting photo's object URLs, once it is no longer waiting,
+// are revoked only when no image on the page shows them.
+const revoked = [];
+const revoke = URL.revokeObjectURL;
+URL.revokeObjectURL = (url) => { revoked.push(url); revoke(url); };
+globalThis.__idb = { get: async (store) =>
+  (store === "photos" ? { bytes: new ArrayBuffer(1), type: "image/x-100x150" } : undefined) };
+const photoShown = await cache.photoUrl("p9");
+globalThis.document = { images: [{ src: photoShown.thumb, dataset: {} }] };
+cache.forgetPhotos(new Set());
+const revokedWhileShown = revoked.includes(photoShown.full);
+globalThis.document = { images: [] };
+cache.forgetPhotos(new Set());
+const revokedOnceGone = revoked.includes(photoShown.full);
+URL.revokeObjectURL = revoke;
+
+// Review M7: a 同人誌 cover whose download failed, drawn again with
+// `remember`, isn't downloaded again (each try is a rendition, then the
+// original).
+Object.defineProperty(navigator, "onLine", { value: true, configurable: true });
+const before = flight.options.length;
+const failedCover = { bucket: "doujinshi_cover_image", path: "9/fail.jpg", mime: "image/jpeg" };
+const drawn = [await cache.imageSrc(failedCover, { remember: true }),
+               await cache.imageSrc(failedCover, { remember: true })];
+const coverDownloads = flight.options.length - before;
+// A minute on, it is asked again: one dropped request doesn't leave it blank.
+const realNow = Date.now;
+Date.now = () => realNow() + 61_000;
+await cache.imageSrc(failedCover, { remember: true });
+Date.now = realNow;
+const askedAgain = flight.options.length - before - coverDownloads;
+
 console.log(JSON.stringify({
+  coverOrder, coverShape: withCovers.find((i) => i.bucket === "doujinshi_cover_image"), photos,
+  attentionPhotos, revokedWhileShown, revokedOnceGone, failedCover: { drawn, coverDownloads, askedAgain },
   owned: owned.map((i) => `${i.bucket}/${i.path}`), ownedShape: owned, sameKeys, keep,
   keptAfterPrune: kept.stored, lanes: { saved: lanes.result.saved, ...laneFlight },
   room: [hasRoom({ quota: 100, usage: 60 }, 4, 5), hasRoom({ quota: 100, usage: 60 }, 5, 5),
@@ -176,7 +249,7 @@ def answers():
     bun = shutil.which("bun")
     assert bun, "bun is not on PATH (mise.toml pins it)"
     result = subprocess.run(
-        [bun, "-e", SCRIPT, str(CACHE_JS)],
+        [bun, "-e", SCRIPT, str(CACHE_JS), COVER_READS.read_text()],
         capture_output=True,
         text=True,
         check=True,
@@ -226,6 +299,21 @@ def test_amazon_entries_follow_stored_and_a_quota_stop_keeps_them(answers):
         "amazon",
         "amazon",
     ]
+    # The 同人誌 covers (shop-doujinshi-covers D3) are stored images: sorted
+    # with the others, before every Amazon image, from the live reply's rows.
+    fixture = json.loads(COVER_READS.read_text())["rest"]["body"][0]
+    assert answers["coverOrder"] == [
+        "composite_mark/m.png",
+        "cover_image/c/z.jpg",
+        f"doujinshi_cover_image/{fixture['image_path']}",
+        "doujinshi_cover_image/99/b.png",
+        *answers["order"][2:],
+    ]
+    assert answers["coverShape"] == {
+        "bucket": "doujinshi_cover_image",
+        "path": fixture["image_path"],
+        "mime": fixture["image_mime"],
+    }
     amazon_keys = answers["order"][2:]
     assert amazon_keys == sorted(amazon_keys) and len(amazon_keys) == 2
     quota = answers["quota"]
@@ -282,15 +370,55 @@ def test_owned_images_of(answers):
 def test_keep_keys_union(answers):
     """A list copy keeps its cover, and so does an owned holding; a key named
     by neither is pruned (spec: A list copy keeps its cover)."""
+    fixture = json.loads(COVER_READS.read_text())["rest"]["body"][0]
     assert set(answers["keep"]) == {
         "cover_image/c/listed.jpg",
         "cover_image/c/owned.jpg",
         "composite_mark/m/mark.png",
+        # Every 同人誌's main cover (shop-doujinshi-covers D3); not one no
+        # 同人誌 names any more.
+        f"doujinshi_cover_image/{fixture['image_path']}",
+        "doujinshi_cover_image/99/b.png",
     }
     assert answers["keptAfterPrune"] == [
         "cover_image/c/listed.jpg",
         "cover_image/c/owned.jpg",
+        "doujinshi_cover_image/99/b.png",
     ]
+
+
+def test_photo_keys(answers):
+    """A waiting photo stands in for its 同人誌's cover (shop-doujinshi-covers
+    D4): under the entry's local id while the entry is queued, under the
+    server id its requeued write carries once the entry is recorded, and
+    under the local id the cover was queued with after that, while the
+    device's row still has it."""
+    assert answers["photos"] == {"-3": "p1", "41": "p2", "-7": "p4", "52": "p4"}
+
+
+def test_photo_keys_attention(answers):
+    """A cover moved to 要確認 after its entry was recorded keeps its photo
+    under the server id its write carries (shop-doujinshi-covers review
+    M3)."""
+    assert answers["attentionPhotos"] == {"63": "p5"}
+
+
+def test_photo_urls_revoked_once_unshown(answers):
+    """A photo no longer waiting keeps its object URL while an image still
+    shows it, and gives it up at a later draw (review M6)."""
+    assert answers["revokedWhileShown"] is False
+    assert answers["revokedOnceGone"] is True
+
+
+def test_failed_cover_download_remembered(answers):
+    """A failed 同人誌 cover download is not asked again for a
+    minute (review M7): one try, a rendition then the original; a minute on
+    it is tried again."""
+    assert answers["failedCover"] == {
+        "drawn": [None, None],
+        "coverDownloads": 2,
+        "askedAgain": 2,
+    }
 
 
 def test_room_check(answers):

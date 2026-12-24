@@ -86,6 +86,15 @@ export const SNAPSHOT_SOURCES = [
   // kind tells the unknown stand-in, which an entry with no circle links
   // (doujinshi-entry D15, D16).
   { name: "stand_in_circle", select: "サークル_id, kind", order: "サークル_id" },
+  // Each 同人誌's main cover, saved with the list's images and shown on its
+  // card, its 検索 and circle rows and its board line (shop-doujinshi-covers
+  // D1, D3).
+  {
+    name: "同人誌_書影",
+    select: "同人誌_id, image_path, image_mime",
+    order: "同人誌_id",
+    filter: (query) => query.eq("is_main", true),
+  },
   // The 同人誌 entry form (doujinshi-entry D14): the four 成人指定 (and their
   // JPRO codes, for the blur), the held 即売会, and their iterations with
   // each one's schedule, so the date offers the event's days offline.
@@ -179,6 +188,7 @@ export async function fetchedAt() {
 // offline.
 
 const COVER_BUCKET = "cover_image";
+const DOUJINSHI_COVER_BUCKET = "doujinshi_cover_image";
 const MARK_BUCKET = "composite_mark";
 // Amazon's stand-in for a copy with no stored 書影 (pwa-amazon-covers D4): kept
 // in `images` as "amazon/<ISBN-10>", never in the catalogue.
@@ -226,11 +236,51 @@ export function amazonOf(row) {
   return path ? { bucket: AMAZON_BUCKET, path, mime: null } : null;
 }
 
-// Every cover and mark of the rows, once each, sorted by key, then the Amazon
-// images, sorted: a quota stop on one of those leaves the stored ones saved.
-export function imagesOf(rows) {
+// A 同人誌_書影 snapshot row's image (shop-doujinshi-covers D1).
+export function doujinshiCoverOf(row) {
+  return { bucket: DOUJINSHI_COVER_BUCKET, path: row.image_path, mime: row.image_mime };
+}
+
+// 同人誌_id → its main cover's image, from the 同人誌_書影 snapshot rows.
+export function doujinshiCovers(rows) {
+  return new Map(rows.map((row) => [row["同人誌_id"], doujinshiCoverOf(row)]));
+}
+
+// The waiting cover photos (shop-doujinshi-covers D4): 同人誌_id → the key of
+// its photo in `photos`, from the queued doujinshi_cover writes (`entries`:
+// the outbox, and 要確認's items, which keep their photo too). A cover is
+// found under its entry's local id, from the entry while it is queued, or
+// from the cover's own meta.ids; and under the server id, once its replay
+// has read it (meta.同人誌_id).
+export function photoKeys(entries) {
+  const local = new Map(
+    entries
+      .filter((entry) => entry.kind === "doujinshi")
+      .map((entry) => [entry.op_id, entry.meta?.ids?.["同人誌_id"]]),
+  );
+  const out = new Map();
+  for (const entry of entries) {
+    if (entry.kind !== "doujinshi_cover") continue;
+    const key = entry.payload?.photo_key;
+    const ids = [
+      local.get(entry.payload?.entry_op_id) ?? entry.meta?.ids?.["同人誌_id"],
+      entry.meta?.["同人誌_id"],
+    ];
+    for (const id of ids) if (id != null && key) out.set(id, key);
+  }
+  return out;
+}
+
+// Every cover and mark of the rows, once each, and each 同人誌's main cover
+// (`covers`: 同人誌_書影 rows), sorted by key, then the Amazon images,
+// sorted: a quota stop on one of those leaves the stored ones saved.
+export function imagesOf(rows, covers = []) {
   const byKey = new Map();
   const amazon = new Map();
+  for (const row of covers) {
+    const image = doujinshiCoverOf(row);
+    byKey.set(imageKey(image), image);
+  }
   for (const row of rows) {
     for (const image of [coverOf(row), markOf(row)]) {
       if (image) byKey.set(imageKey(image), image);
@@ -256,9 +306,12 @@ export function ownedImagesOf(holdings) {
   return [...byKey.keys()].sort().map((key) => byKey.get(key));
 }
 
-// The keys a prune keeps: the list copies' images and the owned ones.
-export function keepKeys(holdings, copies) {
-  return [...new Set([...imagesOf(copies), ...ownedImagesOf(holdings)].map(imageKey))];
+// The keys a prune keeps: the list copies' images, the 同人誌 main covers
+// (`covers`: 同人誌_書影 rows) and the owned ones.
+export function keepKeys(holdings, copies, covers = []) {
+  return [
+    ...new Set([...imagesOf(copies, covers), ...ownedImagesOf(holdings)].map(imageKey)),
+  ];
 }
 
 // Whether `count` images of `bytesEach` leave room to spare (D9): at most half
@@ -389,7 +442,12 @@ export async function imageUrl(key) {
 // An image to show (triage-layout D4, D9): the saved copy's object URL, else,
 // online, the rendition downloaded now and shown, never stored; else null
 // (offline with nothing saved, or a failed download). `image` may be null.
-export async function imageSrc(image) {
+// With `remember`, a failed download isn't asked again for a minute, or until
+// the device comes back online, so the lists' redraws don't download it again
+// and again (shop-doujinshi-covers review M7), while one dropped request at a
+// flaky venue doesn't leave the image blank until a reload. The next images
+// run may still save it.
+export async function imageSrc(image, { remember = false } = {}) {
   if (!image) return null;
   const key = imageKey(image);
   const saved = await imageUrl(key);
@@ -397,8 +455,9 @@ export async function imageSrc(image) {
   // Offline, only what is saved shows (spec client/shopping-pwa: Owned,
   // offline, not saved), even one fetched earlier this session.
   if (!navigator.onLine) return null;
+  if (remember && Date.now() - (unshown.get(key) ?? -Infinity) < UNSHOWN_MS) return null;
   // One download per key, shared by every card showing it (a シリーズ mark
-  // on many cards); a failed one is asked again next time.
+  // on many cards); a failed one is asked again next time, unless remembered.
   if (!fetched.has(key)) {
     fetched.set(
       key,
@@ -409,7 +468,106 @@ export async function imageSrc(image) {
       }),
     );
   }
-  return fetched.get(key);
+  const url = await fetched.get(key);
+  if (!url && remember) unshown.set(key, Date.now());
+  return url;
+}
+
+// The keys whose download failed under imageSrc's `remember` → when, kept
+// UNSHOWN_MS and forgotten when the device comes back online.
+const unshown = new Map();
+const UNSHOWN_MS = 60_000;
+globalThis.addEventListener?.("online", () => unshown.clear());
+
+// The cover photos waiting on the device (shop-doujinshi-covers D4): key in
+// `photos` → {promise, urls}, urls being {thumb, full} object URLs once made,
+// made once per page as `urls` are. forgetPhotos retires them once the photo
+// is gone.
+const photoUrls = new Map();
+// The width the lists' thumbnail of a waiting photo is drawn at: about four
+// times the 52 px box, so a 1600 px photo isn't decoded whole for each list
+// surface (review M4).
+const THUMB_WIDTH = 200;
+
+// A photo in `photos` as object URLs, {thumb, full}: `thumb`, a small JPEG
+// for the lists, `full`, the photo itself for the full-size view; null when
+// the photo isn't there.
+export function photoUrl(key) {
+  if (!photoUrls.has(key)) {
+    const held = { urls: null };
+    held.promise = makePhotoUrls(key).then((urls) => {
+      if (urls) held.urls = urls;
+      else if (photoUrls.get(key) === held) photoUrls.delete(key);
+      return urls;
+    });
+    photoUrls.set(key, held);
+  }
+  return photoUrls.get(key).promise;
+}
+
+async function makePhotoUrls(key) {
+  const entry = await get("photos", key);
+  if (!entry) return null;
+  const blob = new Blob([entry.bytes], { type: entry.type });
+  const full = URL.createObjectURL(blob);
+  const small = await thumbnail(blob);
+  return { full, thumb: small ? URL.createObjectURL(small) : full };
+}
+
+// The photo drawn THUMB_WIDTH wide on a canvas and encoded as JPEG, or null
+// when it is no wider (the photo itself serves) or can't be drawn. Safari
+// 16.7 lacks createImageBitmap's resize options, so the canvas does the
+// scaling.
+async function thumbnail(blob) {
+  let bitmap = null;
+  let canvas = null;
+  try {
+    bitmap = await createImageBitmap(blob);
+    if (!(bitmap.width > THUMB_WIDTH)) return null;
+    canvas = document.createElement("canvas");
+    canvas.width = THUMB_WIDTH;
+    canvas.height = Math.max(1, Math.round((bitmap.height * THUMB_WIDTH) / bitmap.width));
+    canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    return await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.85));
+  } catch {
+    return null;
+  } finally {
+    bitmap?.close?.();
+    // WebKit frees a canvas's backing store only at garbage collection.
+    if (canvas) canvas.width = canvas.height = 0;
+  }
+}
+
+// The object URLs of photos no longer waiting, revoked once no image on the
+// page shows them (review M6): a view not redrawn yet, such as the 会計
+// board or 検索, may still show one.
+const retired = new Set();
+
+const shown = (url) =>
+  [...(globalThis.document?.images ?? [])].some(
+    (img) => img.src === url || img.dataset?.fullSrc === url,
+  );
+
+// Retires the object URLs of the photos not in `keep` (a Set of keys), and
+// revokes every retired one that no image shows any more. Called before each
+// draw, so a URL the draw replaces is revoked by a later one.
+export function forgetPhotos(keep) {
+  const retire = (urls) => {
+    if (!urls) return;
+    retired.add(urls.full);
+    retired.add(urls.thumb);
+  };
+  for (const [key, held] of photoUrls) {
+    if (keep.has(key)) continue;
+    photoUrls.delete(key);
+    if (held.urls) retire(held.urls);
+    else held.promise.then(retire);
+  }
+  for (const url of retired) {
+    if (shown(url)) continue;
+    URL.revokeObjectURL(url);
+    retired.delete(url);
+  }
 }
 
 // Images fetched to show and not stored (imageSrc), one object URL per key,

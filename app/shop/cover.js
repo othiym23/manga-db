@@ -60,3 +60,21 @@ export function amazonImg(isbn) {
   img.src = url;
   return img;
 }
+
+// The add's cover (shop-adds-polish D13; spec: An add's cover, when shown, is
+// never stored): a fixed 52 × 74 box, always drawn so the card's layout never
+// depends on the image, holding Amazon's image (`amazonImg`: by the
+// ISBN-10, a 978 ISBN only, the host's 1 × 1 "no image" reply hidden), set
+// only while online. The service worker ignores cross-origin requests and the
+// precache never names the host, so the app stores no cover here; the
+// browser's own HTTP cache is not the app's. The 会計 board's ISBN-only lines
+// use it too (receipt-details D27), and 検索's add matches
+// (shop-doujinshi-covers D7).
+export function coverNode(isbn) {
+  const box = document.createElement("div");
+  box.className = "cover";
+  if (!navigator.onLine) return box;
+  const img = amazonImg(isbn);
+  if (img) box.append(img);
+  return box;
+}
