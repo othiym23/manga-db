@@ -8,7 +8,7 @@ No migration, no NDL request.
 
 ## 1. Gate
 
-- [ ] 1.1 Owner approves the proposal, spec delta, design and tasks together,
+- [x] 1.1 Owner approves the proposal, spec delta, design and tasks together,
       answering owner questions 1–3.
 
 ## 2. Implementation (red first)

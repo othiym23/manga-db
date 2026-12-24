@@ -83,7 +83,10 @@ still shows each copy line's ISBN and both statuses, on a background of its own.
 - Label pass #423: the new hint key, the shortened trail, and the 日時 format,
   posted on approval.
 
-## Owner questions (answer by number; "approved" takes the recommendations)
+## Owner questions
+
+Answered 2026-12-24: "approved", so each recommendation stands (1: the button;
+2: a; 3: a).
 
 1. **「カゴから外す」:** a small outlined button (recommended), or keep the
    underlined link? shop.css calls it "the board's lone remove link" on purpose.
