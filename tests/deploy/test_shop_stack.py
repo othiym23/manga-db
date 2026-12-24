@@ -6947,6 +6947,38 @@ def test_board_reads_at_a_glance(
         "src", _amazon_url(UNTRACKED)
     )
 
+    # An ISBN-only line whose ISBN the device holds a cached 書影 for (#525)
+    # draws it with no request to Amazon's image: a second copy of a1's
+    # volume, whose carted copy a1 has the stored cover.
+    held = _isbn_of(stack, world["a1"])
+    amazon_asked = []
+    page.on(
+        "request",
+        lambda r: amazon_asked.append(r.url) if r.url == _amazon_url(held) else None,
+    )
+    # The fetched image is lazy and may be gone before the browser asks, so
+    # also watch for the fetch node itself being drawn into the line.
+    page.evaluate(
+        """(isbn) => {
+          window.__fetchedNodes = 0;
+          new MutationObserver((records) => {
+            for (const r of records) for (const n of r.addedNodes) {
+              const li = n.matches?.(`li[data-isbn="${isbn}"]`) ? n : null;
+              if (li?.querySelector("div.cover")) window.__fetchedNodes += 1;
+            }
+          }).observe(document.getElementById("board-lines"), {childList: true});
+        }""",
+        held,
+    )
+    _answering(page, accept=True)
+    _scan_to_board(page, held)
+    cached = page.locator(f'#board-lines li[data-isbn="{held}"]')
+    expect(cached.locator("img.cover")).to_have_attribute("src", re.compile(r"^blob:"))
+    expect(cached.locator("div.cover")).to_have_count(0)
+    page.wait_for_timeout(300)
+    assert amazon_asked == []
+    assert page.evaluate("window.__fetchedNodes") == 0
+
     # The remove button: a visible border, and no underline.
     remove = line.locator("button.remove")
     expect(remove).to_have_text("カゴから外す")

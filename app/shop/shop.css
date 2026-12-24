@@ -1110,7 +1110,7 @@ select {
 
 /* The plan form's sheet (shop-checkout-polish D6): modal over the board,
    bordered and rounded as 「購入済みにする」's, as wide as the screen less
-   1 rem on a phone, and scrolling within the visible viewport (app.js sets
+   1 rem on a phone, and scrolling within the visible viewport (cart.js sets
    its top margin and height to the visual viewport's while the keyboard is
    up). */
 #plan-sheet {

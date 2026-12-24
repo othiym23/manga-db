@@ -979,8 +979,9 @@ export function renderBoard(
   };
   // An ISBN-only line: its cover, then its title, ISBN and label, which
   // describeIsbnLines writes on every draw (D27). The cover is the stored
-  // 書影 of a copy with the ISBN when the device has one (lineImages), else
-  // Amazon's, fetched online (shop-checkout-polish D4).
+  // 書影 of a copy with the ISBN when the device has one (lineImages, which
+  // adds Amazon's itself if none is cached), else Amazon's, fetched online
+  // here (shop-checkout-polish D4).
   // A magazine issue's line (shop-magazines D11) is drawn as one, by its
   // code, with no cover.
   const isbnLine = ({ key, isbn, jan, label }) => {
@@ -991,8 +992,10 @@ export function renderBoard(
       li.dataset.label = label ?? "";
     } else {
       li.dataset.isbn = isbn;
-      // Amazon's cover, until lineImages finds a cached 書影 for the ISBN.
-      li.querySelector(".body").prepend(coverNode(isbn));
+      // Amazon's cover, fetched only when the device has no row for the ISBN
+      // (#525): with one, lineImages draws the cached image, or falls back
+      // to coverNode itself when none is cached.
+      if (!stored(isbn)) li.querySelector(".body").prepend(coverNode(isbn));
     }
     li.querySelector(".isbn").textContent = jan ?? isbn;
     li.querySelector(".other").remove();
