@@ -278,3 +278,38 @@ Japanese included (#488).
   linked to another 出版社, and the function refuses with SQLSTATE `55000` and
   the MESSAGE `variant <id> is linked to another 出版社`
 - **THEN** the reply is JSON with `code` `55000` and that MESSAGE unchanged
+
+### Requirement: Only the owner enters doujinshi
+
+Only a session running as `authenticated` at `aal2` SHALL be able to record a
+同人誌 through the entry function and to attach a cover to one. `anon`, an
+`aal1` session and `discovery_worker` SHALL be refused both, and nothing SHALL
+be written.
+
+#### Scenario: The owner enters a 同人誌
+
+- **WHEN** a session at `aal2` records a 同人誌 with an existing circle
+- **THEN** the call succeeds, and the doujinshi lookup returns the new 同人誌
+
+#### Scenario: Other roles cannot enter a 同人誌
+
+- **WHEN** `anon`, `discovery_worker` or an `aal1` session calls the entry
+  function
+- **THEN** the call is refused, and no 同人誌 is written
+
+### Requirement: Only the owner undoes a 同人誌 bought
+
+Only a session running as `authenticated` at `aal2` SHALL be able to undo a
+同人誌 copy's purchase status through the undo function. `anon`, an `aal1`
+session and `discovery_worker` SHALL be refused, and nothing SHALL be written.
+
+#### Scenario: The owner undoes a 同人誌 bought
+
+- **WHEN** a session at `aal2` undoes a `purchased` 同人誌 copy
+- **THEN** the call succeeds, and the copy is `want`
+
+#### Scenario: Other roles cannot undo a 同人誌 bought
+
+- **WHEN** `anon`, `discovery_worker` or an `aal1` session calls the undo
+  function
+- **THEN** the call is refused, and the copy is unchanged

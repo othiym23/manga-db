@@ -2420,15 +2420,20 @@ refreshed.
 ### Requirement: The header names the view
 
 The header SHALL show the name of the view shown: 買い物リスト, 検索, 会計,
-購入履歴, 新刊 (with its count) or スキャン, and 「漫画女神」 only on the
-sign-in views. A view's own heading SHALL stay in the page for assistive
-technology and SHALL NOT be drawn.
+購入履歴, 新刊 (with its count), スキャン or 同人誌を登録, and 「漫画女神」
+only on the sign-in views. A view's own heading SHALL stay in the page for
+assistive technology and SHALL NOT be drawn.
 
 #### Scenario: The bar follows the view
 
 - **WHEN** the owner chooses 会計 in the menu
 - **THEN** the header reads 「会計」, and no other heading reading 「会計」 is
   visible on the page
+
+#### Scenario: The entry form's name
+
+- **WHEN** the owner taps 「同人誌を登録」 in the market preset
+- **THEN** the header reads 「同人誌を登録」 (English "Add doujinshi")
 
 #### Scenario: The sign-in view
 
@@ -2809,3 +2814,342 @@ No preset SHALL list a copy that is `proxy request` or `ordered`.
   is `in cart`
 - **THEN** the market preset lists each 同人誌 under its own サークル's heading,
   the two サークル in サークル order, both after the cart group
+
+### Requirement: A 同人誌 is entered from the market
+
+The market preset and circle browsing SHALL offer 「同人誌を登録」 (English "Add
+doujinshi"), which opens a view of its own taking a title (required), one or
+more サークル in order, an event and its 回次 (optional), whether the book is a
+既刊, a 成人指定 (required), a date, a cover photo (optional) and the copy's
+status. The form SHALL work with no network, from the synced data:
+
+- a サークル SHALL be found by name, reading or romanized name, as circle
+  browsing finds one, and 「新しいサークル…」 (English "New circle…") SHALL take
+  a name and a reading (both required) and a romanized name (optional). Hiragana
+  typed in the reading SHALL be converted to katakana, and a reading the reading
+  rules still refuse SHALL be refused on the device. A circle created this way
+  SHALL be offered by later entries on the device, and every entry naming it
+  SHALL send the same new circle, so the server creates it once. With no circle
+  chosen, the 同人誌 SHALL be recorded under the unknown stand-in;
+- the event SHALL be chosen from the held 即売会, with the 回次 typed as a
+  number above zero. The 即売会 and 回次 last used on the device SHALL be
+  prefilled. The form SHALL NOT create a 即売会;
+- the date SHALL be a day of the event: when the chosen iteration has a
+  schedule, the form SHALL offer its days from first to last, today chosen when
+  it is one of them and the first day otherwise; with no schedule, or no event,
+  it SHALL take any date, today by default;
+- the 成人指定 SHALL offer the four held values by their informal names and
+  SHALL have none chosen until the owner chooses one;
+- the status SHALL be `pending`, `want`, `purchased` or `shelved`: `purchased`
+  by default when the date is today, `want` otherwise. A `purchased` copy SHALL
+  take the date as its purchase date, with no 購入;
+- the date SHALL also be the 同人誌's publication date, unless 「既刊」 (English
+  "Back issue") is on: then the 同人誌 SHALL have no publication date. Switching
+  「既刊」 on SHALL clear the event; the owner MAY then choose the event the
+  同人誌 was first sold at, if known. 「既刊」 SHALL stay on whether or not an
+  event is chosen, and the date SHALL stay the purchase date.
+
+When the synced data holds a 同人誌 with the same title (after NFKC
+normalization and case folding) and the same first circle, the form SHALL show
+it before sending, and SHALL let the owner use it instead (requirement "A held
+同人誌 is marked bought at the event") or send the entry anyway. Sending SHALL
+put the entry in the offline write queue under a new operation id. Until the
+server's data replaces it, the new 同人誌 SHALL show at once in circle browsing,
+and in the market preset when its copy is wanted, marked as waiting to be sent
+and with no 「購入済みにする」. A refused entry SHALL be listed as needing
+attention with its reason, like every queued write.
+
+#### Scenario: Entered offline at the event
+
+- **WHEN** on 2026-12-30, with no network, the owner enters 「冬の本」 by the
+  cached サークル 「ぱんだ亭」 at コミックマーケット 109, 成人指定 All ages,
+  leaving the date and status as prefilled, and the network returns later
+- **THEN** the status was `purchased` and the date 2026-12-30; circle browsing
+  lists 「冬の本」 as owned at once; after the network returns, one 同人誌
+  「冬の本」 exists with a `purchased` copy dated 2026-12-30, no 購入 was
+  written, and no write is waiting
+
+#### Scenario: The event's days are offered
+
+- **WHEN** an iteration's schedule runs three days, 2030-08-10 to 2030-08-12,
+  today is 2030-08-11, and the owner chooses that iteration
+- **THEN** the date offers 2030-08-10, 2030-08-11 and 2030-08-12, with
+  2030-08-11 chosen
+
+#### Scenario: Today outside the schedule
+
+- **WHEN** the same three-day iteration is chosen on 2030-08-20
+- **THEN** the date offers its three days, with 2030-08-10 chosen, and the
+  status defaults to `want`
+
+#### Scenario: No schedule, today by default
+
+- **WHEN** the chosen iteration has no schedule
+- **THEN** the date reads today, and any date can be chosen
+
+#### Scenario: An announced book entered before the event
+
+- **WHEN** the owner enters a 同人誌 for コミックマーケット 110, chooses a date
+  in the future and the status `pending`
+- **THEN** the status was `want` by default before the owner chose `pending`,
+  and once sent its copy is `pending`, with no purchase date
+
+#### Scenario: A new circle offline
+
+- **WHEN** the owner, with no network, chooses 「新しいサークル…」, types
+  「ねこ工房」 and the reading 「ネココウボウ」, and sends an entry under it
+- **THEN** circle browsing finds 「ねこ工房」 at once, and after the network
+  returns one サークル 「ねこ工房」 exists, linked to the new 同人誌
+
+#### Scenario: Two entries share a new circle
+
+- **WHEN** the owner, with no network, sends one entry under a new circle
+  「ねこ工房」, then a second entry choosing the 「ねこ工房」 the form now
+  offers, and the network returns
+- **THEN** one サークル 「ねこ工房」 exists, linked to both new 同人誌
+
+#### Scenario: A hiragana reading is converted
+
+- **WHEN** the owner types the reading 「ねここうぼう」 for a new circle
+- **THEN** the reading reads 「ネココウボウ」, and the entry can be sent
+
+#### Scenario: A 既刊's date is its purchase date
+
+- **WHEN** on 2026-12-30 the owner enters a 同人誌 with 「既刊」 on, the date
+  left as today and the status `purchased`
+- **THEN** the event is empty (the owner may choose the event it was first sold
+  at, which changes neither 「既刊」 nor the date), and once sent the 同人誌 has
+  no publication date and its copy is `purchased` with a purchase date on
+  2026-12-30
+
+#### Scenario: A reading the rules refuse
+
+- **WHEN** the owner types the reading `neko` for a new circle
+- **THEN** the form says the reading needs katakana, and nothing is queued
+
+#### Scenario: No rating, no request
+
+- **WHEN** the owner fills in the title and circle and chooses no 成人指定
+- **THEN** nothing is queued, and the form says the 成人指定 is needed
+
+#### Scenario: The event is remembered
+
+- **WHEN** the owner has sent an entry at コミックマーケット 109 and opens the
+  form again
+- **THEN** the event reads コミックマーケット and the 回次 reads 109
+
+#### Scenario: A refused entry is kept for attention
+
+- **WHEN** a queued entry is refused because its new circle's reading is refused
+  by the server
+- **THEN** the entry leaves the queue and is listed as needing attention with
+  the reason, and its photo is still on the device
+
+### Requirement: A held 同人誌 is marked bought at the event
+
+A wanted or `pending` 同人誌 copy, on its market card, in circle browsing, or
+offered by the entry form as already held, SHALL offer 「購入済みにする」
+(English "Mark bought"), which takes a date (prefilled as the entry form's date
+is) and sets the copy to `purchased` with that date as its purchase date, with
+no 購入. It SHALL change the copy only if the copy still has the status the app
+showed; a copy whose status changed elsewhere SHALL be listed as needing
+attention and SHALL NOT be changed. It SHALL work offline, through the write
+queue.
+
+#### Scenario: A wanted book bought offline
+
+- **WHEN** on 2026-12-30, with no network, the owner taps 「購入済みにする」 on
+  the market card of a `want` 同人誌 copy, keeps the date, and the network
+  returns later
+- **THEN** the card leaves the market preset at once, and after the network
+  returns the copy is `purchased` with a purchase date on 2026-12-30, and no
+  購入 exists for it
+
+#### Scenario: Offered from the entry form
+
+- **WHEN** the owner enters 「冬の本」 by 「ぱんだ亭」, the synced data holds it
+  with a `want` copy, and the owner chooses to use the held one
+- **THEN** no entry is queued, and that copy becomes `purchased` with the form's
+  date
+
+#### Scenario: An entry waiting to be sent can't be marked bought
+
+- **WHEN** the owner has entered a `want` 同人誌 with no network, and it shows
+  in the market preset
+- **THEN** its card says it is waiting to be sent, and offers no
+  「購入済みにする」
+
+#### Scenario: Already shelved elsewhere
+
+- **WHEN** the owner marks bought a copy the app showed as `want`, but it is
+  already `shelved` in the database
+- **THEN** the copy stays `shelved`, and the write is listed as needing
+  attention
+
+### Requirement: An adult cover photo is blurred in the form
+
+When the form's 成人指定 is 成人向け（性） or 成人向け（暴力）, its cover photo
+SHALL be shown blurred, and a tap on it SHALL show it clear until the 成人指定
+or the photo changes. With any other 成人指定, or none chosen, the photo SHALL
+be shown clear.
+
+#### Scenario: Blurred once R-18 is chosen
+
+- **WHEN** the owner has taken a cover photo and chooses R-18
+- **THEN** the photo is blurred, and a tap shows it clear
+
+#### Scenario: All ages is clear
+
+- **WHEN** the owner has taken a cover photo and chooses All ages
+- **THEN** the photo is shown clear
+
+### Requirement: An entered 同人誌's cover photo is uploaded after it
+
+The form SHALL take a cover photo from the camera or the photo library, and
+SHALL show it in the form. Before keeping it, the app SHALL reduce the photo on
+the device to a stored size the design sets, as PNG, JPEG or WebP. The photo
+SHALL wait on the device, surviving closing the app, until its entry is
+recorded; it SHALL then be uploaded to the 同人誌 cover bucket and attached to
+the 同人誌 as its cover (spec catalog/doujinshi), and only then removed from the
+device. An upload that fails SHALL be retried on the write queue's triggers. The
+app SHALL count photos waiting with the waiting writes.
+
+#### Scenario: Photo taken offline, uploaded later
+
+- **WHEN** the owner, with no network, enters a 同人誌 with a cover photo,
+  closes the app, and opens it again with a network
+- **THEN** the 同人誌 has one main cover in the 同人誌 cover bucket, and the
+  device holds no waiting photo
+
+#### Scenario: No upload before the entry
+
+- **WHEN** an entry with a photo is waiting in the queue
+- **THEN** no object for it is stored in the bucket until the entry is recorded
+
+#### Scenario: A failed upload is retried
+
+- **WHEN** the entry is recorded and the photo's upload fails, and the owner
+  then pulls down to sync
+- **THEN** the photo is uploaded and attached, once
+
+### Requirement: A 同人誌 marked bought is put back to 買いたい
+
+An owned 同人誌 with a `purchased` copy the server knows, in circle browsing and
+in title search's results, SHALL offer 「買いたいに戻す」 (English "Back to
+Want"). One tap SHALL set that copy to `want` with no purchase date, and SHALL
+show it at once: the 同人誌 shows as wanted, with 「購入済みにする」, and its
+card returns to the market preset. It SHALL work offline, through the write
+queue, and SHALL change the copy only if it is still `purchased` and on no 購入.
+A copy that changed elsewhere, or that is on a 購入, SHALL be listed as needing
+attention, saying why in the app's language, and SHALL NOT be changed.
+
+When the 「購入済みにする」 write for that copy is still waiting to be sent and
+no send is under way, 「買いたいに戻す」 SHALL instead drop that write, so
+nothing is sent and the copy shows the status it had before. A 同人誌 still
+waiting to be sent, a `shelved` copy and a book copy SHALL NOT offer
+「買いたいに戻す」.
+
+#### Scenario: A mistaken tap put right online
+
+- **WHEN** the owner marks bought the `want` copy of 「冬の本」 in circle
+  browsing, and later taps 「買いたいに戻す」 on it there
+- **THEN** 「冬の本」 shows as 買いたい with 「購入済みにする」 at once, and
+  after the next sync the copy is `want` with no purchase date, and no write is
+  waiting
+
+#### Scenario: Offered in title search
+
+- **WHEN** the owner searches for 「冬の本」, whose copy is `purchased`
+- **THEN** its result offers 「買いたいに戻す」
+
+#### Scenario: Undone before it was sent
+
+- **WHEN** with no network the owner marks bought the `want` copy of 「冬の本」,
+  then taps 「買いたいに戻す」 on it, and the network returns later
+- **THEN** no write was waiting after the tap, and the copy is still `want` with
+  no purchase date in the database
+
+#### Scenario: Undone offline after it was sent
+
+- **WHEN** 「冬の本」's copy is `purchased` in the database, the owner taps
+  「買いたいに戻す」 with no network, and the network returns later
+- **THEN** one write was waiting until then, and afterwards the copy is `want`
+  with no purchase date
+
+#### Scenario: Bought at 会計
+
+- **WHEN** the owner taps 「買いたいに戻す」 on a 同人誌 whose `purchased` copy
+  is a line of a 購入 recorded at 会計
+- **THEN** after the sync the copy is still `purchased`, and the write is listed
+  as needing attention, saying the copy is on a 購入
+
+#### Scenario: Not offered on a shelved copy
+
+- **WHEN** circle browsing shows a 同人誌 whose only copy is `shelved`
+- **THEN** it offers no 「買いたいに戻す」
+
+### Requirement: A card marked bought is put back from the undo bar
+
+After 「購入済みにする」 on a 同人誌's card in the shopping list marks its copy
+bought, the app SHALL show a bar reading 「購入済みにしました」 (English "Marked
+bought") with a 「買いたいに戻す」 ("Back to Want") button, announced to
+assistive technology as a polite status. The bar SHALL sit at the bottom of the
+screen, clear of the device's home indicator and not covering the scan button.
+It SHALL hide 8 seconds after it was shown, except that the time SHALL NOT run
+out while the bar has focus or is being touched; it SHALL also hide when its
+button is tapped or another view is shown.
+
+Tapping 「買いたいに戻す」 on the bar SHALL put that copy back to 買いたい
+exactly as 「買いたいに戻す」 in 検索 does, online or offline, and its card
+SHALL return to the shopping list at once. Only one bar SHALL be shown: a second
+mark while it is shown SHALL replace it, and the bar SHALL then put back only
+the latest copy marked. A mark made in 検索 SHALL NOT show the bar.
+
+#### Scenario: Put back from the bar online
+
+- **WHEN** the owner taps 「購入済みにする」 on the market card of the `want`
+  copy of 「冬の本」, keeps the date, and taps 「買いたいに戻す」 on the bar
+- **THEN** the bar read 「購入済みにしました」 as a status before the tap, and
+  after it the bar is hidden, 「冬の本」's card is back in the market preset at
+  once with 「購入済みにする」, and after the next sync the copy is `want` with
+  no purchase date and no write is waiting
+
+#### Scenario: Put back from the bar offline
+
+- **WHEN** with no network the owner marks bought the `want` copy of 「冬の本」
+  from its market card, taps 「買いたいに戻す」 on the bar, and the network
+  returns later
+- **THEN** no write was waiting after the tap, and the copy is still `want` with
+  no purchase date in the database
+
+#### Scenario: The bar goes by itself
+
+- **WHEN** the owner marks bought 「冬の本」 from its market card and 8 seconds
+  pass with no tap on the bar
+- **THEN** the bar is hidden, the card stays off the market preset, and after
+  the next sync the copy is `purchased`
+
+#### Scenario: The bar stays while it has focus
+
+- **WHEN** the owner marks bought 「冬の本」 from its market card, moves focus
+  to the bar's 「買いたいに戻す」, and 8 seconds pass
+- **THEN** the bar is still shown
+
+#### Scenario: A second mark replaces the bar
+
+- **WHEN** the owner marks bought 「冬の本」 and then 「夏の本」 from their
+  market cards within 8 seconds, and taps 「買いたいに戻す」 on the bar
+- **THEN** one bar was shown, 「夏の本」's card is back in the market preset,
+  and 「冬の本」 stays off it, `purchased` after the next sync
+
+#### Scenario: Clear of the scan button and the home indicator
+
+- **WHEN** the bar is shown on a phone with a home indicator
+- **THEN** the bar does not overlap the scan button, its bottom edge is above
+  the bottom safe-area inset, and its button's tap area is at least 44 × 44 CSS
+  pixels
+
+#### Scenario: Not shown for a mark in 検索
+
+- **WHEN** the owner marks bought a 同人誌 in circle browsing
+- **THEN** no undo bar is shown, and the row offers 「買いたいに戻す」

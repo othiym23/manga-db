@@ -32,6 +32,6 @@ two (8–11) starts from `main` after it.
 ## Verification, Gate 4 and archive
 
 - [x] 3.1 Every check and the scenario → test map in each PR (plan Task 12)
-- [ ] 3.2 Gate 4: the owner's checks after each deploy, on the iPhone for part
+- [x] 3.2 Gate 4: the owner's checks after each deploy, on the iPhone for part
       two
-- [ ] 3.3 Archive with `/opsx:archive` once both parts pass Gate 4
+- [x] 3.3 Archive with `/opsx:archive` once both parts pass Gate 4
