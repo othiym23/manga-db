@@ -962,6 +962,19 @@
           }
         },
         {
+          "id": "fld2ROZeeHolZwCQL",
+          "name": "ヨミ (from サークル)",
+          "type": "multipleLookupValues",
+          "options": {
+            "isValid": true,
+            "recordLinkFieldId": "fldUoFpsw0l4wQ6Ld",
+            "fieldIdInLinkedTable": "fldcHPaUfrnBKvZhQ",
+            "result": {
+              "type": "singleLineText"
+            }
+          }
+        },
+        {
           "id": "fld4dsgNqOkDNBrI9",
           "name": "作家",
           "type": "multipleRecordLinks",
