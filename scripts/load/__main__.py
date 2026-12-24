@@ -120,8 +120,47 @@ def run_load(args: argparse.Namespace) -> int:
     rep = report_mod.Report()
     partial = bool(args.only)
 
-    api = pyairtable.Api(os.environ["AIRTABLE_PAT"])
-    base_id = os.environ["BASE_ID"]
+    pat = os.environ.get("AIRTABLE_PAT")
+    base_id = os.environ.get("BASE_ID")
+    if not pat or not base_id:
+        print(
+            "AIRTABLE_PAT and BASE_ID are required (set them in .env)",
+            file=sys.stderr,
+        )
+        return 2
+    # Connect before the first Airtable request: an unreachable database
+    # stops the run before any record is fetched (issue #135).
+    try:
+        conn = db.connect(dsn)
+    except psycopg.OperationalError:
+        print(f"cannot connect to the database at {endpoint(dsn)}", file=sys.stderr)
+        return 1
+    try:
+        return load_tables(args, conn, steps, rep, partial, images, pat, base_id)
+    finally:
+        conn.close()
+
+
+def airtable_failure(err: requests.HTTPError) -> int:
+    """Print an Airtable HTTP error (the code only: the text can name the
+    URL) and return the exit status: 2 for a refused token or an unknown
+    base, 1 for anything that may pass on a re-run (issue #135)."""
+    code = err.response.status_code if err.response is not None else None
+    print(f"Airtable request failed (HTTP {code})", file=sys.stderr)
+    return 2 if code in (401, 403, 404) else 1
+
+
+def load_tables(
+    args: argparse.Namespace,
+    conn: psycopg.Connection,
+    steps: list[str],
+    rep: report_mod.Report,
+    partial: bool,
+    images: storage.Images | None,
+    pat: str,
+    base_id: str,
+) -> int:
+    api = pyairtable.Api(pat)
     fetched_at = datetime.now(UTC)
     unknown: list[source.BaseTable] = []
     if not partial:
@@ -132,7 +171,7 @@ def run_load(args: argparse.Namespace) -> int:
         except requests.HTTPError as err:
             code = err.response.status_code if err.response is not None else None
             if code not in (401, 403):
-                raise
+                return airtable_failure(err)
             print(
                 f"Airtable table list refused (HTTP {code}): "
                 "the token needs the schema.bases:read scope",
@@ -146,34 +185,31 @@ def run_load(args: argparse.Namespace) -> int:
                 file=sys.stderr,
             )
             return 2
-    records = source.fetch(api, base_id, list(config.AIRTABLE_TABLES))
     # Tables no step reads, fetched with their primary field only: the
     # excluded tables, and any table nobody loads (full runs only).
     extra: dict[str, list[dict[str, Any]]] = {}
-    if not partial:
-        excluded = [
-            source.BaseTable(tid, name, config.PRIMARY_FIELD[name])
-            for name, (tid, _) in config.EXCLUDED_TABLES.items()
-        ]
-        extra = source.fetch_titles(api, base_id, [*excluded, *unknown])
+    try:
+        records = source.fetch(api, base_id, list(config.AIRTABLE_TABLES))
+        if not partial:
+            excluded = [
+                source.BaseTable(tid, name, config.PRIMARY_FIELD[name])
+                for name, (tid, _) in config.EXCLUDED_TABLES.items()
+            ]
+            extra = source.fetch_titles(api, base_id, [*excluded, *unknown])
+    except requests.HTTPError as err:
+        return airtable_failure(err)
     primary = {
         **config.PRIMARY_FIELD,
         **{t.name: t.primary_field for t in unknown},
     }
 
     status = 0
-    conn = None
-    try:
-        conn = db.connect(dsn)
-    except psycopg.OperationalError:
-        print(f"cannot connect to the database at {endpoint(dsn)}", file=sys.stderr)
-        status = 1
     ran: list[Step] = []
     checked: list[str] = []  # the tables whose records the coverage check counts
     discarded: dict[str, int] = {}  # the failed step's tables (D6)
     failed_step: str | None = None
-    with conn if conn is not None else contextlib.nullcontext():
-        for name in steps if conn is not None else []:
+    with conn:
+        for name in steps:
             step = STEPS.get(name)
             if step is None:
                 print(f"{name}: no loader yet, skipped", file=sys.stderr)
@@ -220,13 +256,10 @@ def run_load(args: argparse.Namespace) -> int:
                 print(f"{n}: {len(records[n])} records read")
 
     every = {**records, **extra}
-    # Tables the run never reached (a failed step's successors, or every table
-    # when the database was unreachable) are counted, not classified (D6).
+    # Tables the run never reached (a failed step's successors) are counted,
+    # not classified (D6).
     not_run = {n: len(every[n]) for n in steps if n not in {*checked, *discarded}}
-    if conn is None:
-        not_run.update({n: len(extra[n]) for n in extra})
-    else:
-        checked += list(extra)
+    checked += list(extra)
     checked = [*checked, *discarded, *not_run]
     result = coverage.check(every, rep, checked, discarded=discarded, not_run=not_run)
     known = fields.schema_fields(fields.load_schema())

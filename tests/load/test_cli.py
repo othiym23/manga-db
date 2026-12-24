@@ -106,24 +106,14 @@ def test_credentials_stay_out_of_output(cli, tmp_path, capsys, monkeypatch):
     monkeypatch.setenv(
         "LOAD_DSN", "postgresql://postgres:pwSENTINEL@127.0.0.1:1/postgres"
     )
-    fetched = []
-
-    def fake_fetch(api, base_id, tables):
-        fetched.append(list(tables))
-        return {t: [rec("1", 会社名="白泉社")] for t in tables}
-
-    monkeypatch.setattr(source, "fetch", fake_fetch)
+    monkeypatch.setattr(
+        source, "fetch", lambda *a, **k: pytest.fail("fetched before the connect")
+    )
     status = cli.main(["load", "--only", "出版社"])
-    assert fetched == [list(config.AIRTABLE_TABLES)]  # --only never narrows fetch
-    assert status == 1  # the database is unreachable
+    assert status == 1  # the database is unreachable: no Airtable request (#135)
     seen = capsys.readouterr()
     text = seen.out + seen.err
     assert "127.0.0.1:1" in text
-    (summary_path,) = (tmp_path / "data" / "review").glob("coverage-*.json")
-    summary = json.loads(summary_path.read_text(encoding="utf-8"))
-    assert summary["partial"] is True
-    assert summary["images"] is True
-    assert summary["tables"]["出版社"]["not_run"] == 1
     for path in tmp_path.rglob("*"):
         if path.is_file():
             text += path.read_text(encoding="utf-8", errors="replace")
@@ -142,6 +132,9 @@ class _FakeConn:
         pass
 
     def commit(self):
+        pass
+
+    def close(self):
         pass
 
 
@@ -245,6 +238,8 @@ def test_only_keeps_load_order(cli, monkeypatch, capsys):
         return {t: [] for t in tables}
 
     monkeypatch.setattr(source, "fetch", fake_fetch)
+    monkeypatch.setattr(cli.db, "connect", lambda dsn: FakeConn())
+    monkeypatch.setattr(cli, "STEPS", {})  # only the fetch is looked at
     cli.main(["load", "--no-images", "--only", "紙単行本", "出版社"])
     assert seen == [list(config.AIRTABLE_TABLES)]
 
@@ -264,6 +259,9 @@ class FakeConn:
 
     def rollback(self):
         self.rollbacks += 1
+
+    def close(self):
+        pass
 
 
 def marking(*tables):
@@ -542,6 +540,40 @@ def test_table_list_refused_stops_before_loading(cli, monkeypatch, tmp_path, cap
     assert ran == []
     err = capsys.readouterr().err
     assert "schema.bases:read" in err and "HTTP 403" in err
+
+
+def test_missing_airtable_token_exits_2_before_connecting(cli, monkeypatch, capsys):
+    # Issue #135: a bare KeyError traceback, after the Airtable fetch.
+    monkeypatch.setattr(dotenv, "load_dotenv", lambda *a, **k: False)
+    monkeypatch.setenv("LOAD_DSN", "postgresql://u:p@127.0.0.1:1/postgres")
+    monkeypatch.delenv("AIRTABLE_PAT", raising=False)
+    monkeypatch.setenv("BASE_ID", "y")
+    monkeypatch.setattr(
+        cli.db, "connect", lambda dsn: pytest.fail("connected before the check")
+    )
+    assert cli.main(["load", "--no-images"]) == 2
+    assert "AIRTABLE_PAT" in capsys.readouterr().err
+
+
+def test_airtable_http_error_is_reported_without_a_traceback(
+    cli, monkeypatch, tmp_path, capsys
+):
+    # Issue #135: a record fetch refused (or failing) exits cleanly, naming
+    # only the status code.
+    response = requests.Response()
+    response.status_code = 503
+
+    def fails(api, base, tables):
+        raise requests.HTTPError(
+            "503 for https://api.airtable.com/pat", response=response
+        )
+
+    monkeypatch.setattr(source, "fetch", fails)
+    steps = {t: lambda conn, r, rep: None for t in config.AIRTABLE_TABLES}
+    status, _ = run_with_steps(cli, monkeypatch, tmp_path, steps, ["出版社"], False)
+    assert status == 1
+    err = capsys.readouterr().err
+    assert "HTTP 503" in err and "airtable.com" not in err
 
 
 @pytest.mark.parametrize("value", ["0", "-3", "x"])
