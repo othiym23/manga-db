@@ -8,8 +8,8 @@ No migration, no NDL request.
 
 ## 1. Gate
 
-- [ ] 1.1 Owner approves the proposal, spec delta, design and tasks together,
-      answering owner question 1 (#517).
+- [x] 1.1 Owner approves the proposal, spec delta, design and tasks together
+      (2026-12-24: "include 517").
 
 ## 2. Implementation (red first)
 
@@ -36,8 +36,14 @@ No migration, no NDL request.
 - [ ] 2.4 **#518, #519 (D5).** `mise run db:test` passes, and 110 still fails
       for an `attach_doujinshi_other` name. Show that with a throwaway
       migration, not committed.
-- [ ] 2.5 If the owner includes #517: a first-is-main race test in
-      `tests/tooling/test_concurrency.py`, built on `_race`.
+- [ ] 2.5 **#517:** `test_attach_cover_first_is_main_race` in
+      `tests/tooling/test_concurrency.py`, built on `_race`: session 1 attaches
+      a cover to a 同人誌 with none and holds its transaction; session 2
+      attaches another and waits on the row lock (`_waiting_on_lock`); session 1
+      commits; both succeed, the 同人誌 has two covers, and exactly one is main,
+      session 1's. Red check: drop only the `FOR UPDATE` in a throwaway copy of
+      the function, and see the test fail (two mains are refused by the unique
+      index, so expect session 2's 23505), then discard it.
 - [ ] 2.6 Post the two labels to #423 (the dispatching session).
 
 ## 3. Verify
