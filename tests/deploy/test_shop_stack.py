@@ -18,6 +18,7 @@ import json
 import re
 import struct
 import time
+import warnings
 import zlib
 from datetime import date, datetime, timedelta
 from decimal import Decimal
@@ -3421,6 +3422,29 @@ def test_triage_empty_list_says_so(stack, no_candidates, shop_signed_in):
         empty = page.locator("#triage-detail .detail-empty")
         expect(empty).to_be_visible()
         expect(empty).to_have_text("候補はもうありません")
+        # A load the server refuses says so in the pane (#497); 新刊 shown
+        # again, its load held, the pane says 「読み込み中…」 until the answer,
+        # not the old error.
+        failure = "試験の読み込み失敗"
+
+        def refuse(route):
+            route.fulfill(status=400, json={"code": "XX000", "message": failure})
+
+        page.route(CANDIDATES_ROUTE, refuse)
+        try:
+            _from_menu(page, '[data-menu="triage"]')
+            expect(empty).to_have_text(failure)
+        finally:
+            page.unroute(CANDIDATES_ROUTE, refuse)
+        held = []
+        page.route(CANDIDATES_ROUTE, held.append)
+        try:
+            _from_menu(page, '[data-menu="triage"]')
+            expect(empty).to_have_text("読み込み中…")
+        finally:
+            for route in held:
+                route.continue_()
+            page.unroute(CANDIDATES_ROUTE, held.append)
     finally:
         page.set_viewport_size(SHOP_VIEWPORT)
 
@@ -4707,19 +4731,6 @@ PULL_FROM = """([selector, cancel]) => {
 }"""
 
 
-# The split's rule for #credit as written, and its margin as computed: the
-# page's foot keeps clear of the home indicator (#500). Headless WebKit's
-# inset is 0, so only the rule's text can show it (as BAR_GEOMETRY).
-CREDIT_FOOT = """() => {
-  const rules = [...document.styleSheets].flatMap((s) => [...s.cssRules])
-    .flatMap((r) => (r.cssRules ? [...r.cssRules] : [r]))
-    .filter((r) => r.selectorText === 'html[data-panel="triage"] #credit');
-  return { rule: rules.map((r) => r.cssText).join(" "),
-    margin: getComputedStyle(document.querySelector("#credit")).marginBottom,
-    top: getComputedStyle(document.querySelector("#credit")).marginTop };
-}"""
-
-
 def _split_chosen(page, copy_id: int, title: str) -> None:
     """The candidate `copy_id` is the split's choice (design D3): its row,
     and no other, is marked in the list pane, and the detail pane shows its
@@ -4827,9 +4838,6 @@ def test_triage_split_layout(stack, no_candidates, shop_signed_in):
             expect(card).to_be_visible()
         expect(list_pane.locator("details.fold")).to_have_count(1)
         split_shown("1180")
-        foot = page.evaluate(CREDIT_FOOT)
-        assert "safe-area-inset-bottom" in foot["rule"], foot
-        assert foot["margin"] == foot["top"], foot  # the inset is 0 here
         order = list_pane.locator("article.candidate").evaluate_all(
             "(all) => all.map((c) => Number(c.dataset.copyId))"
         )
@@ -5003,10 +5011,15 @@ def test_triage_split_layout(stack, no_candidates, shop_signed_in):
         page.emulate_media(color_scheme="no-preference")
         _from_menu(page, '[data-lang="ja"]')
         page.set_viewport_size(SHOP_VIEWPORT)
-        with psycopg.connect(stack["dsn"]) as conn:
-            conn.execute(
-                "DELETE FROM publisher_variant WHERE name = %s", (f"{TITLE}分割要確認",)
-            )
+        # The cleanup's own failure must not hide the test's.
+        try:
+            with psycopg.connect(stack["dsn"]) as conn:
+                conn.execute(
+                    "DELETE FROM publisher_variant WHERE name = %s",
+                    (f"{TITLE}分割要確認",),
+                )
+        except psycopg.Error as error:
+            warnings.warn(f"the 要確認 name was not deleted: {error}", stacklevel=1)
 
 
 def _reopened(page) -> None:

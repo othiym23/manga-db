@@ -25,8 +25,9 @@ const split = matchMedia(SPLIT_QUERY);
 // Whether the window is split now, read afresh: a MediaQueryList's cached
 // `matches` can lag a resize until the next frame (Chromium's did, a key
 // pressed just after the window narrowed to 1024 px deciding as if split),
-// so only the change listener reads `split` itself (#504).
-const isSplit = () => matchMedia(SPLIT_QUERY).matches;
+// so only the change listener reads `split` itself (#504). app.js reads it
+// too.
+export const isSplit = () => matchMedia(SPLIT_QUERY).matches;
 
 // edition_type values (the enum in manga.sql) are Japanese already; English
 // gets a label map, with the raw value as the fallback in both languages.
@@ -71,6 +72,13 @@ function setStatus(status) {
   renderStatus();
 }
 
+// A server's error from the last load, dropped when 新刊 is shown anew or
+// cleared: the next load's pane then says 「読み込み中…」 until its answer,
+// not the old error (#497).
+function clearLoadError() {
+  if (statusShown?.text) setStatus(null);
+}
+
 function emptyList() {
   loaded = [];
   candidatesListed = false;
@@ -92,6 +100,7 @@ export function clearCandidates() {
   // resolved again once the list is drawn anew.
   drawn.candidates = false;
   resolved = false;
+  clearLoadError();
   $("#triage-detail .detail-body").replaceChildren();
   paneKey = null;
   drawPane({ force: true });
@@ -636,7 +645,10 @@ async function decide(row, decision) {
   // A load in flight, stale now (loadToken), will mark nothing drawn, so
   // the list as it stands counts as drawn: else, decided in one column
   // just after 新刊 was shown, the split's pane would stay on 「読み込み中…」
-  // until the next load (#499). markDrawn reconciles the choice.
+  // until the next load (#499). That list may be the previous visit's
+  // (triageShown keeps it until an answer replaces it), as the column shows
+  // it too, and the decision's own sync reloads it; a list never drawn
+  // (candidatesListed false) still waits. markDrawn reconciles the choice.
   if (candidatesListed) markDrawn("candidates");
   else reconcileChoice();
   settleChoice();
@@ -879,6 +891,7 @@ export function triageShown() {
   drawn.check = false;
   drawn.candidates = false;
   resolved = false;
+  clearLoadError();
   drawPane({ force: true });
 }
 

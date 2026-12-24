@@ -149,6 +149,7 @@ import {
   advanceChoice,
   clearCandidates,
   initTriage,
+  isSplit,
   keepListPlace,
   lastLoadOffline,
   listPlace,
@@ -158,7 +159,6 @@ import {
   setCheckItems,
   showCandidatesLoading,
   showCandidatesOffline,
-  SPLIT_QUERY,
   triageShown,
 } from "./triage.js";
 
@@ -1385,7 +1385,7 @@ async function confirmRecorded() {
 // and the detail pane's cover and mark show full size.
 $("#app").addEventListener("click", (event) => {
   const img = event.target.closest("article.card img, #triage-detail .candidate-detail img");
-  if (!img || (splitWidth.matches && img.closest("#triage-list-pane"))) return;
+  if (!img || (isSplit() && img.closest("#triage-list-pane"))) return;
   $("#full img").src = img.src;
   $("#full img").alt = img.alt;
   $("#full").showModal();
@@ -2303,10 +2303,9 @@ let syncShownTimer = null;
 
 // In 新刊's split (ipad-triage-split D1) the list pane scrolls, not the
 // document, so the pull also waits for the pane's top, and starts only from a
-// touch inside it: a drag in the detail pane never syncs.
-const splitWidth = matchMedia(SPLIT_QUERY);
-const listPane = () =>
-  panelShown === "triage" && splitWidth.matches ? $("#triage-list-pane") : null;
+// touch inside it: a drag in the detail pane never syncs. The width is read
+// afresh (triage.js isSplit, #504).
+const listPane = () => (panelShown === "triage" && isSplit() ? $("#triage-list-pane") : null);
 
 const pullAllowed = () =>
   appShown() &&

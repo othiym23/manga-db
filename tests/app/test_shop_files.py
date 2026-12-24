@@ -130,3 +130,15 @@ def test_shop_page_has_credit_line():
     parser = _ElementText("credit")
     parser.feed((SHOP / "index.html").read_text())
     assert " ".join("".join(parser.text).split()) == CREDIT
+    # In 新刊's split the credit is the page's foot, with body's bottom
+    # padding gone: its margin keeps it clear of the home indicator (#500;
+    # headless WebKit's inset is 0, so no stack test can show it).
+    rule = re.search(
+        r'html\[data-panel="triage"\] #credit \{([^}]*)\}',
+        (SHOP / "shop.css").read_text(),
+    )
+    assert rule, "no split rule for #credit"
+    assert re.search(
+        r"margin:\s*0\.25rem 0 calc\(0\.25rem \+ env\(safe-area-inset-bottom\)\)",
+        rule[1],
+    ), rule[1]
