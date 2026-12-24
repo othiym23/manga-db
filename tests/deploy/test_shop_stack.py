@@ -161,7 +161,7 @@ def _clear_world(stack) -> None:
     vocabularies; the adds the tests sent, by title or by ISBN
     (an ISBN-only add has no title; every test ISBN is in 97840099…, but
     COVERED, a real ISBN the cover fixture answers); and
-    the 同人誌 titled 買物試験… with their links, copies and entry op rows,
+    the 同人誌 titled 買物試験… with their links, copies, covers and entry op rows,
     the サークル 試験サークル and those named 試験… (made by the entry
     tests) with their placements and client keys, the 即売会_回次 the tests
     made (notes 買物試験) with their schedules; the test magazines' codes and details; and the 出版社
@@ -290,6 +290,8 @@ def _clear_world(stack) -> None:
         f"DELETE FROM 同人誌_サークル WHERE 同人誌_id IN ({doujinshi})",
         f"DELETE FROM 同人誌_即売会_回次 WHERE 同人誌_id IN ({doujinshi})",
         f"DELETE FROM 同人誌_成人指定_未確認 WHERE 同人誌_id IN ({doujinshi})",
+        # The covers the photo tests attached (doujinshi-entry D21).
+        f"DELETE FROM 同人誌_書影 WHERE 同人誌_id IN ({doujinshi})",
         "DELETE FROM 同人誌 WHERE title LIKE %(like)s",
         f"DELETE FROM サークル_即売会_回次 WHERE サークル_id IN ({circles})",
         f"DELETE FROM doujinshi_entry_circle WHERE サークル_id IN ({circles})",
@@ -649,7 +651,7 @@ RESET_DEVICE = """() => new Promise((resolve, reject) => {
   const open = indexedDB.open("shop");
   open.onerror = () => reject(open.error);
   open.onsuccess = () => {
-    const stores = ["prefs", "outbox", "attention", "cart", "adds", "images"];
+    const stores = ["prefs", "outbox", "attention", "cart", "adds", "images", "photos"];
     const t = open.result.transaction(stores, "readwrite");
     t.objectStore("prefs").delete("preset");
     t.objectStore("prefs").delete("filter");
@@ -676,7 +678,7 @@ RESET_DEVICE = """() => new Promise((resolve, reject) => {
       if (String(cursor.key).startsWith("amazon/")) t.objectStore("images").delete(cursor.key);
       cursor.continue();
     };
-    for (const name of ["outbox", "attention", "cart", "adds"]) t.objectStore(name).clear();
+    for (const name of ["outbox", "attention", "cart", "adds", "photos"]) t.objectStore(name).clear();
     t.oncomplete = () => { open.result.close(); resolve(); };
     // Closed on a failure too, so no connection outlives the reset page.
     t.onerror = () => { open.result.close(); reject(t.error); };

@@ -38,6 +38,14 @@ export async function timed(build, ms) {
   }
 }
 
+// The headers a plain fetch to the API sends as the signed-in owner (a cover
+// photo's upload: sync.js, doujinshi-entry D20); getSession refreshes the
+// session first when it is due.
+export async function authHeaders() {
+  const { data } = await db.auth.getSession();
+  return { apikey: anonKey, Authorization: `Bearer ${data?.session?.access_token ?? anonKey}` };
+}
+
 // The session supabase-js keeps in localStorage, or null.
 export function storedSession() {
   try {

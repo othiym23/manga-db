@@ -220,3 +220,44 @@ export function refusalField(details) {
   if (circle[1] === ".優先名称_ローマ字読み形") return "entry.romaji";
   return "entry.circle";
 }
+
+// The cover photo (change doujinshi-entry part two, D18, D20, D22).
+
+// Storage's object path for a 同人誌's cover: <同人誌_id>/<sha256 hex of the
+// stored bytes>.<ext>, as scripts/load/storage.py's object_path; the ext
+// follows the stored bytes' MIME type, and attach_doujinshi_cover (D21)
+// refuses any other path. A type it doesn't know throws (TypeError), rather
+// than give a path ending ".undefined".
+const COVER_EXTENSIONS = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
+export function coverPath(同人誌_id, sha256, type) {
+  const ext = Object.hasOwn(COVER_EXTENSIONS, type) ? COVER_EXTENSIONS[type] : null;
+  if (!ext) throw new TypeError(`no cover path for type ${type}`);
+  return `${同人誌_id}/${sha256}.${ext}`;
+}
+
+// Whether a rating blurs the photo (D22): the JPRO codes 03 (成人向け（性）)
+// and 04 (成人向け（暴力）). `ratings` are the snapshot's 成人指定 rows.
+export function isAdult(name, ratings) {
+  const code = ratings.find((r) => r.name === name)?.jpro_code;
+  return code === "03" || code === "04";
+}
+
+// Whether Storage's reply to an upload says the object is already there, which
+// counts as uploaded (the path holds its own digest). Storage answers a
+// duplicate with HTTP 400 and a body {statusCode: "409", error: "Duplicate",
+// code: "KeyAlreadyExists"}: captured live, local stack, 2026-12-23
+// (tests/deploy/fixtures/storage_duplicate.json). Read as
+// scripts/load/storage.py's _already_exists does: a 409 status, or a body
+// (an object, or its JSON text) whose statusCode is 409.
+export function uploadedAlready(status, body) {
+  if (status === 409) return true;
+  let parsed = body;
+  if (typeof body === "string") {
+    try {
+      parsed = JSON.parse(body);
+    } catch {
+      return false;
+    }
+  }
+  return parsed !== null && typeof parsed === "object" && String(parsed.statusCode) === "409";
+}

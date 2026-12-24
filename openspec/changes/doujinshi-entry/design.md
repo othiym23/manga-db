@@ -402,9 +402,10 @@ server will link (a same-titled book under it is likely the same one; fix round
   circle and the title); the card is a wanted card's, and shows its status
   「未定」 (`status.pending`, which exists), since `showsStatus` hides only
   `want` on the list; it offers 「購入済みにする」 (D12).
-- **Delta:** client/shopping-pwa gains a MODIFIED "Presets per kind of
-  shopping", copied whole from `openspec/specs/`, with the market line changed
-  and the scenario "An announced 同人誌 at the market".
+- **Delta:** none here. market-doujinshi-only (archived 2026-12-23) REMOVED
+  "Presets per kind of shopping" and replaced it with "Shopping presets, the
+  market for 同人誌", which already carries this change's additions (`pending`
+  at the market, and its scenario).
 
 ### D18. One object path rule, shared with #311
 
@@ -580,7 +581,6 @@ nothing #305 will add.
 |                     | A wanted book bought offline / Offered from the entry form / Changed elsewhere                             | stack                                   | 1    |
 |                     | An entry waiting to be sent can't be marked bought                                                         | stack                                   | 1    |
 |                     | The bar follows the view / The entry form's name / The sign-in view                                        | stack (`test_header_names_the_view`)    | 1    |
-|                     | An announced 同人誌 at the market (and the existing preset scenarios)                                      | bun (order) + stack                     | 1    |
 |                     | Blurred once R-18 is chosen / All ages is clear                                                            | stack                                   | 2    |
 |                     | Photo taken offline, uploaded later / No upload before the entry / A failed upload is retried              | stack (Storage routed to 500 once)      | 2    |
 
@@ -610,8 +610,10 @@ None is fixed here: part one's deadline leaves no room for unrelated fixes.
 - **client/shopping-pwa:** the 「既刊」 switch (D8); hiragana converted in the
   reading (D10); two offline entries share a new circle (D5); 「購入済みにする」
   not offered on an entry waiting to be sent (D12); the header names the new
-  view (D13, a MODIFIED requirement); `pending` 同人誌 in the market preset
-  (D17, a MODIFIED requirement, after Gate 2).
+  view (D13, a MODIFIED requirement). No preset delta: market-doujinshi-only
+  (archived 2026-12-23) replaced "Presets per kind of shopping" with "Shopping
+  presets, the market for 同人誌", which already carries this change's additions
+  (D17).
 
 ## Risks
 

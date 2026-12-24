@@ -5,13 +5,17 @@
 // draft in prefs as the owner types, and queues the entry (sync.js kind
 // `doujinshi`). It also holds 「購入済みにする」 (D12: sync.js kind `bought`),
 // its undo 「買いたいに戻す」 (undo-bought: kind `unbought`) and its date sheet, #bought-sheet, offered by the form's duplicate notice,
-// the market cards and circle browsing.
+// the market cards and circle browsing. Part two adds the cover photo
+// (D19–D22): taken with a file input, reduced (photo.js), kept in the
+// `photos` store under a key the draft holds, blurred while the 成人指定 is
+// adult, and queued with the entry (kind `doujinshi_cover`).
 import { snapshot } from "./cache.js";
 import {
   dateChoice,
   defaultStatus,
   entryPayload,
   findDuplicate,
+  isAdult,
   iterationOf,
   kanaReading,
   localRows,
@@ -23,8 +27,16 @@ import {
 } from "./entry.js";
 import { applyLabels, t } from "./i18n.js";
 import { del, get, put } from "./idb.js";
+import { reducePhoto, roomFor, sha256Hex } from "./photo.js";
 import { markableCopy, searchCircles } from "./search.js";
-import { applyEntry, applyUnbought, dropWaitingBought, enqueue, setLocalStatus } from "./sync.js";
+import {
+  applyEntry,
+  applyUnbought,
+  dropWaitingBought,
+  enqueue,
+  enqueueAll,
+  setLocalStatus,
+} from "./sync.js";
 
 const $ = (selector) => document.querySelector(selector);
 
@@ -52,9 +64,16 @@ let hooks = { show: () => {}, refresh: () => {}, send: () => {} };
 // The form's state, kept whole as the draft: {from, title, circles (サークル
 // rows; a new one carries client_key), event (即売会_id or null), round,
 // backIssue, date, rating, status, statusChosen, another (send despite the
-// duplicate)}. `data` is the snapshot read when the form opened.
+// duplicate), photo ({key, type, sha256} of the photo in the `photos` store,
+// or null: never its bytes), photoShown (an adult photo tapped clear: D22)}.
+// `data` is the snapshot read when the form opened.
 let state = null;
 let data = null;
+// The shown photo's object URL, revoked when it is replaced.
+let photoUrl = null;
+// The photo being reduced, so a send waits for it (and a second choice
+// replaces the first in order).
+let photoTaking = Promise.resolve();
 let sending = false;
 // The held copy the duplicate notice offers to mark bought, or null.
 let duplicateCopy = null;
@@ -152,8 +171,14 @@ export async function openEntryForm({ circleId = null, from = "list" } = {}) {
   data = await readData();
   const draft = await get("prefs", DRAFT);
   if (draft && circleId == null) {
-    state = draft;
+    // A tap's clear view lasts while the form is open; reopened, an adult
+    // photo is blurred again.
+    state = { photo: null, ...draft, photoShown: false };
   } else {
+    // Opened from a circle, the form starts fresh, and the next save
+    // replaces the draft: its photo goes with it, or nothing would ever
+    // delete it from `photos`.
+    if (draft?.photo) del("photos", draft.photo.key).catch(() => {});
     const last = (await get("prefs", LAST_EVENT)) ?? null;
     const held = last && data.events.some((e) => e.id === last.即売会_id);
     const circle = data.circles.find((c) => c.id === circleId);
@@ -169,14 +194,19 @@ export async function openEntryForm({ circleId = null, from = "list" } = {}) {
       status: "purchased",
       statusChosen: false,
       another: false,
+      photo: null,
+      photoShown: false,
     };
     eventChanged();
   }
   sending = false;
   closeNewCircle();
   $("#entry-circle-query").value = "";
+  $("#entry-photo-input").value = "";
   say($("#entry-error"), null);
+  say($("#entry-photo-error"), null);
   draw();
+  await showPhoto();
   hooks.show("doujinshi");
 }
 
@@ -188,6 +218,7 @@ function draw() {
   drawDate();
   drawRating();
   drawStatus();
+  drawPhoto();
   $("#entry-duplicate").hidden = true;
   $("#entry-send").disabled = sending;
 }
@@ -291,6 +322,83 @@ function drawStatus() {
       }),
     ),
   );
+}
+
+// The photo (D22): shown in .photo, a button labelled 「写真を表示」, with
+// class `adult` while the 成人指定 is adult and the owner hasn't tapped it
+// clear; hidden with no photo.
+function drawPhoto() {
+  const button = $("#entry-photo");
+  button.hidden = !state.photo;
+  const adult = Boolean(state.photo) && isAdult(state.rating, data.ratings);
+  button.classList.toggle("adult", adult && !state.photoShown);
+  button.setAttribute("aria-pressed", String(Boolean(state.photoShown)));
+}
+
+// Puts the draft's photo in the button's img, from the `photos` store. A
+// photo the store no longer holds is dropped from the draft.
+async function showPhoto() {
+  const img = $("#entry-photo img");
+  if (photoUrl) URL.revokeObjectURL(photoUrl);
+  photoUrl = null;
+  const stored = state.photo ? await get("photos", state.photo.key) : null;
+  if (state.photo && !stored) {
+    state.photo = null;
+    saveDraft();
+  }
+  if (stored) {
+    photoUrl = URL.createObjectURL(new Blob([stored.bytes], { type: stored.type }));
+    img.src = photoUrl;
+  } else {
+    img.removeAttribute("src");
+  }
+  drawPhoto();
+}
+
+// A photo chosen (D19): reduced, refused when it leaves no room to spare or
+// can't be read, else kept in `photos` under a new key, replacing the one
+// before. The 成人指定's clear view is reset (D22).
+async function takePhoto(file) {
+  const line = $("#entry-photo-error");
+  const form = state;
+  if (!form) return;
+  // a photo reduced for this form stays with it
+  say(line, null);
+  let reduced;
+  try {
+    reduced = await reducePhoto(file);
+  } catch {
+    say(line, "entry.photoUnreadable");
+    return;
+  }
+  if (!(await roomFor(reduced.bytes))) {
+    say(line, "entry.photoNoRoom");
+    return;
+  }
+  if (state !== form) return; // the form was left (or reopened) meanwhile
+  const photo = {
+    key: crypto.randomUUID(),
+    type: reduced.type,
+    sha256: await sha256Hex(reduced.bytes),
+  };
+  try {
+    await put("photos", { type: reduced.type, bytes: reduced.bytes }, photo.key);
+  } catch {
+    // QuotaExceededError, or any failed write: keep no photo.
+    del("photos", photo.key).catch(() => {});
+    if (state === form) say(line, "entry.photoNoRoom");
+    return;
+  }
+  if (state !== form) {
+    del("photos", photo.key).catch(() => {});
+    return;
+  }
+  const before = state.photo;
+  state.photo = photo;
+  state.photoShown = false;
+  changed();
+  if (before) del("photos", before.key).catch(() => {});
+  await showPhoto();
 }
 
 // 「新しいサークル…」 (D13): name, reading and romanized name inline.
@@ -402,6 +510,15 @@ async function localIds(payload) {
 
 async function submit() {
   if (sending) return;
+  // A photo still being reduced is waited for; `sending` meanwhile, so a
+  // double tap's second tap finds it set and does nothing.
+  sending = true;
+  try {
+    await photoTaking;
+  } finally {
+    sending = false;
+  }
+  if (!state) return;
   const line = $("#entry-error");
   if (newCircleTyped() && !addNewCircle()) {
     say(line, $("#entry-new .error").dataset.errorKey ?? null);
@@ -440,16 +557,35 @@ async function submit() {
     // A 既刊's event is its debut, not the event the owner is at (D8).
     const lastEvent =
       event && !state.backIssue ? { 即売会_id: event.id, 回次: Number(state.round) } : null;
-    await enqueue(
-      "doujinshi",
-      payload,
-      (tx, entry) => {
+    const meta = { label: payload.title, ids, rows };
+    // The photo goes with its entry, just after it, and is put under its key
+    // in the same transaction (D20).
+    const { photo } = state;
+    const stored = photo ? await get("photos", photo.key) : null;
+    const entryOp = crypto.randomUUID();
+    const items = [{ kind: "doujinshi", payload, meta, op_id: entryOp }];
+    if (stored) {
+      items.push({
+        kind: "doujinshi_cover",
+        payload: {
+          entry_op_id: entryOp,
+          photo_key: photo.key,
+          mime: photo.type,
+          sha256: photo.sha256,
+          label: payload.title,
+        },
+      });
+    }
+    await enqueueAll(
+      items,
+      (tx, [entry]) => {
         applyEntry(tx, entry.payload, entry);
+        if (stored) tx.objectStore("photos").put(stored, photo.key);
         const prefs = tx.objectStore("prefs");
         if (lastEvent) prefs.put(lastEvent, LAST_EVENT);
         prefs.delete(DRAFT);
       },
-      { label: payload.title, ids, rows },
+      stored ? ["photos"] : [],
     );
     const { from } = state;
     state = null;
@@ -560,8 +696,10 @@ export async function openBoughtSheet(row, { onMarked } = {}) {
 // (キャンセル, or the held copy marked bought instead).
 function leave() {
   const from = state?.from ?? "list";
+  const photo = state?.photo;
   state = null;
   del("prefs", DRAFT).catch(() => {});
+  if (photo) del("photos", photo.key).catch(() => {});
   hooks.show(from);
 }
 
@@ -662,9 +800,22 @@ export function initEntryForm(given) {
   $("#entry-rating").addEventListener("click", (event) => {
     const button = event.target.closest("button[data-rating]");
     if (!button) return;
+    if (button.dataset.rating !== state.rating) state.photoShown = false; // D22
     state.rating = button.dataset.rating;
     changed();
     drawRating();
+    drawPhoto();
+  });
+  // No `capture`: iOS offers the camera and the photo library (D19).
+  $("#entry-photo-input").addEventListener("change", (event) => {
+    const [file] = event.target.files ?? [];
+    if (!file) return;
+    photoTaking = photoTaking.then(() => takePhoto(file)).catch(() => {});
+  });
+  // A tap shows an adult photo clear, and another blurs it again (D22).
+  $("#entry-photo").addEventListener("click", () => {
+    state.photoShown = !state.photoShown;
+    drawPhoto();
   });
   $("#entry-status").addEventListener("click", (event) => {
     const button = event.target.closest("button[data-status]");

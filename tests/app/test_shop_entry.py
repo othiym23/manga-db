@@ -14,11 +14,16 @@ import pytest
 
 ENTRY_JS = Path(__file__).resolve().parents[2] / "app" / "shop" / "entry.js"
 
+DUPLICATE = (
+    ENTRY_JS.parents[2] / "tests" / "deploy" / "fixtures" / "storage_duplicate.json"
+)
+
 SCRIPT = r"""
 Bun.plugin({ name: "stub", setup(build) {
   build.onLoad({ filter: /\/app\/shop\/auth\.js$/ }, () => ({ loader: "js",
     contents: "export const db = {}; export const REQUEST_TIMEOUT_MS = 1;" +
-      " export const timed = async () => ({}); export const leftAfterAuthError = async () => false;" }));
+      " export const timed = async (build, ms) => { globalThis.timedMs = ms; return {}; }; export const leftAfterAuthError = async () => false;" +
+      " export const authHeaders = async () => ({});" }));
   build.onLoad({ filter: /\/app\/shop\/idb\.js$/ }, () => ({ loader: "js",
     contents: "export const del = async () => {}; export const get = async () => {};" +
       " export const keys = async () => []; export const put = async () => {};" +
@@ -209,8 +214,44 @@ const replies = {
   offline: sync.unboughtFailure(new TypeError("Load failed"), 0),
 };
 
+// The cover photo (part two, D18, D19, D22). The duplicate reply is the live
+// one, captured from the local stack (tests/deploy/fixtures).
+const photo = await import(process.argv[1].replace(/entry\.js$/, "photo.js"));
+const duplicate = JSON.parse(await Bun.file(process.argv[2]).text());
+const sha = "ab".repeat(32);
+const ratings = [
+  { name: "指定なし", jpro_code: "00" }, { name: "指定なし（R-15）", jpro_code: "00" },
+  { name: "成人向け（性）", jpro_code: "03" }, { name: "成人向け（暴力）", jpro_code: "04" },
+];
+const cover = {
+  jpeg: e.coverPath(7, sha, "image/jpeg"),
+  png: e.coverPath(7, sha, "image/png"),
+  webp: e.coverPath(12, sha, "image/webp"),
+  unknownType: (() => {
+    try { return e.coverPath(7, sha, "image/gif"); } catch (error) { return `threw ${error.name}`; }
+  })(),
+  adult: ratings.map((r) => e.isAdult(r.name, ratings)),
+  unknownRating: e.isAdult("不明", ratings),
+  duplicateStatus: duplicate.status,
+  duplicate: e.uploadedAlready(duplicate.status, duplicate.body),
+  duplicateText: e.uploadedAlready(duplicate.status, JSON.stringify(duplicate.body)),
+  conflict: e.uploadedAlready(409, null),
+  serverError: e.uploadedAlready(500, { statusCode: "500", error: "Internal" }),
+  ok: e.uploadedAlready(200, { Key: "x" }),
+  noBody: e.uploadedAlready(400, null),
+  sha: await photo.sha256Hex(new TextEncoder().encode("abc").buffer),
+  roomNoEstimate: await photo.roomFor(new ArrayBuffer(1000)),
+};
+globalThis.navigator ??= {};
+Object.defineProperty(globalThis.navigator, "storage", { configurable: true,
+  value: { estimate: async () => ({ quota: 1000, usage: 0 }) } });
+cover.roomYes = await photo.roomFor(new ArrayBuffer(500));
+cover.roomNo = await photo.roomFor(new ArrayBuffer(501));
+await sync.uploadCover("7/x.jpg", { type: "image/jpeg", bytes: new ArrayBuffer(1) });
+cover.uploadTimeout = globalThis.timedMs;
+
 console.log(JSON.stringify({ dates, readings, duplicates, payloads, local, fields, undoable,
-  reapplied, replies }));
+  reapplied, replies, cover }));
 """
 
 
@@ -219,7 +260,7 @@ def answers():
     bun = shutil.which("bun")
     assert bun, "bun is not on PATH (mise.toml pins it)"
     result = subprocess.run(
-        [bun, "-e", SCRIPT, str(ENTRY_JS)],
+        [bun, "-e", SCRIPT, str(ENTRY_JS), str(DUPLICATE)],
         capture_output=True,
         text=True,
         check=False,
@@ -455,3 +496,33 @@ def test_unbought_refusals(answers):
     assert "to" not in replies["onPurchase"]["reason"]
     assert replies["notDoujinshi"]["outcome"] == "attention"
     assert replies["offline"]["outcome"] == "stop"
+
+
+def test_cover_photo_rules(answers):
+    """D18, D19, D22: the object path as the loader's `object_path` (an
+    unknown type throws, rather than give `.undefined`); adult
+    when the rating's JPRO code is 03 or 04; Storage's duplicate reply (the
+    live one: HTTP 400 whose body says statusCode "409") counts as uploaded,
+    a 500 or a success does not; the digest; room to spare is half the free
+    space, as `hasRoom`."""
+    sha = "ab" * 32
+    assert answers["cover"] == {
+        "jpeg": f"7/{sha}.jpg",
+        "png": f"7/{sha}.png",
+        "webp": f"12/{sha}.webp",
+        "unknownType": "threw TypeError",
+        "adult": [False, False, True, True],
+        "unknownRating": False,
+        "duplicateStatus": 400,
+        "duplicate": True,
+        "duplicateText": True,
+        "conflict": True,
+        "serverError": False,
+        "ok": False,
+        "noBody": False,
+        "sha": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+        "roomNoEstimate": True,
+        "roomYes": True,
+        "roomNo": False,
+        "uploadTimeout": 60000,
+    }
