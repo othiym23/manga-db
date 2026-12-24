@@ -43,7 +43,13 @@ URLS = {
 
 
 def _text(fields: dict[str, Any], name: str) -> str | None:
-    return (fields.get(name) or "").strip() or None
+    """The trimmed text of a field, None when blank or absent. A value that
+    is not text (a number, or a list from a lookup) skips the record with a
+    message instead of aborting the run (issue #143)."""
+    value = fields.get(name)
+    if value and not isinstance(value, str):
+        raise ValueError(f"{name} is not text ({type(value).__name__})")
+    return (value or "").strip() or None
 
 
 def _values(record: dict[str, Any]) -> tuple[dict[str, Any], names.Outcome]:
