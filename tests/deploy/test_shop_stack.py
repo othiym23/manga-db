@@ -3020,7 +3020,7 @@ def test_attention_dismiss(stack, world, shop_signed_in):
         f"割引プラン: {TITLE} 会員"
     )
     expect(lines).to_have_text(
-        [f"{UNTRACKED} ¥770", f"{TITLE}C 7 ¥660 割引 −¥66", f"{TITLE}A 2 未入力"]
+        [f"{UNTRACKED} ¥770", f"{TITLE}C 7 ¥660 割引 −¥66", f"{TITLE}A 2 価格未入力"]
     )
     expect(_attention_item(page, receipt).locator("span").first).to_contain_text(
         "同じ店・同じ日時"

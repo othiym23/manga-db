@@ -1217,7 +1217,7 @@ export function refreshBoard() {
   const blank = sum.lines.filter((line) => line.price === null).length;
   document.getElementById("lines-sum").textContent =
     formatMoney(total ?? net, currency) +
-    (blank > 0 ? ` + ${t("unpriced")} ${blank}` : "") +
+    (blank > 0 ? ` + ${t("noPrice")} ${blank}` : "") +
     (total === null ? ` + ${t("taxUnentered")}` : "");
   form.querySelector("button[type=submit]").disabled = board === null;
   keepBoard();
