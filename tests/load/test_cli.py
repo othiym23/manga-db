@@ -455,8 +455,11 @@ def test_every_schema_field_is_read_or_ignored():
     assert stale == []
 
 
-def test_shared_step_runs_once(cli, monkeypatch, tmp_path, capsys):
-    # One step function under two table names runs once per run (ruling R11)
+@pytest.mark.parametrize("only", [["書籍", "紙単行本"], ["書籍"]])
+def test_shared_step_runs_once(cli, monkeypatch, tmp_path, capsys, only):
+    # One step function under two table names runs once per run (ruling R11),
+    # and it reads both tables even for `--only 書籍`, so both are counted
+    # (issue #151).
     calls = []
 
     def both(conn, all_records, report):
@@ -464,9 +467,7 @@ def test_shared_step_runs_once(cli, monkeypatch, tmp_path, capsys):
         marking("紙単行本", "書籍")(conn, all_records, report)
 
     steps = {"紙単行本": both, "書籍": both}
-    status, conn = run_with_steps(
-        cli, monkeypatch, tmp_path, steps, ["書籍", "紙単行本"]
-    )
+    status, conn = run_with_steps(cli, monkeypatch, tmp_path, steps, only)
     assert len(calls) == 1
     assert conn.commits == 1
     assert status == 0

@@ -218,7 +218,9 @@ def load_tables(
             if step in ran:
                 continue
             ran.append(step)
-            names = [n for n in steps if STEPS.get(n) is step]
+            # Every table the step reads, not only the selected ones:
+            # `--only 書籍` also loads 紙単行本 (ruling R11; issue #151).
+            names = [n for n in config.AIRTABLE_TABLES if STEPS.get(n) is step]
 
             def work(step: Step = step) -> report_mod.Report:
                 # A fresh Report per attempt: a retried attempt's items are
