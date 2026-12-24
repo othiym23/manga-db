@@ -301,3 +301,67 @@ def test_record_doujinshi_races(container):
     ).splitlines()
     base = "競合亭. 競合の本二 (コミックマーケット 109)"
     assert points == [base, f"{base} (2)"], points
+
+
+# attach_doujinshi_cover (doujinshi-entry D18, D21): a 同人誌's first cover is
+# main. The function locks the 同人誌 row (FOR UPDATE) before it reads whether
+# a main cover exists, with 同人誌_書影_one_main_idx as the backstop.
+def _cover_call(book, path):
+    return f"SELECT attach_doujinshi_cover('{path}', 'image/jpeg', {book});\n"
+
+
+def _covers(container, book):
+    return [
+        tuple(row.split("|"))
+        for row in _psql(
+            container,
+            "SELECT image_path, is_main FROM 同人誌_書影 "
+            f"WHERE 同人誌_id = {book} ORDER BY id;",
+            "-tA",
+        ).splitlines()
+    ]
+
+
+def test_attach_cover_first_is_main_race(container):
+    # #517. Two covers attached at once to a 同人誌 with none. At READ
+    # COMMITTED the row lock is what decides: session 2 waits on it, and its
+    # next statement sees session 1's committed main cover, so both succeed
+    # and only session 1's is main. Without the lock, session 2 would read
+    # "no main", insert a second, wait on the unique index, and fail 23505.
+    # At the roles' default, SERIALIZABLE, session 2's snapshot predates
+    # session 1's commit, so it fails 40001 with or without the lock, and
+    # the app's retry (sync.js withRetry) attaches it as not main.
+    _psql(container, ENTRY_FIXTURES)
+    books = []
+    for i, title in enumerate(("表紙競合一", "表紙競合二"), start=1):
+        op = f"45170000-0000-4000-8000-00000000000{i}"
+        books.append(_result(_psql(container, AS_OWNER + _record(op, title), "-tA")))
+    read_committed = (
+        AS_OWNER
+        + "SET SESSION CHARACTERISTICS AS TRANSACTION ISOLATION LEVEL READ COMMITTED;\n"
+    )
+
+    book = books[0]["同人誌_id"]
+    first, second = f"{book}/{'a' * 64}.jpg", f"{book}/{'b' * 64}.jpg"
+    rc = _race(
+        container,
+        read_committed,
+        _cover_call(book, first),
+        _cover_call(book, second),
+    )
+    assert all(o[1] == "read_committed" for o in rc.values()), rc
+    assert rc["session 1"][0] == 0 and rc["session 2"][0] == 0, rc
+    assert _covers(container, book) == [(first, "t"), (second, "f")]
+
+    book = books[1]["同人誌_id"]
+    first, second = f"{book}/{'c' * 64}.jpg", f"{book}/{'d' * 64}.jpg"
+    default = _race(
+        container, AS_OWNER, _cover_call(book, first), _cover_call(book, second)
+    )
+    assert all(o[1] == "serializable" for o in default.values()), default
+    assert default["session 1"][0] == 0, default
+    assert default["session 2"][0] != 0, default
+    assert "40001" in default["session 2"][2], default
+    assert "23505" not in default["session 2"][2], default
+    _psql(container, AS_OWNER + _cover_call(book, second), "-tA")  # the retry
+    assert _covers(container, book) == [(first, "t"), (second, "f")]

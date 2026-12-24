@@ -72,6 +72,13 @@ covers a cover whose entry was dismissed while the cover was being replayed.
   `(?<!record_)(?<!attach_)` → a check that exempts only `record_doujinshi` and
   `attach_doujinshi_cover`.
 - **#519:** `test_idb_upgrade_keeps_queue` drops the `world` fixture.
+- **#517:** `test_attach_cover_first_is_main_race` runs the race at READ
+  COMMITTED, where the `FOR UPDATE` decides it: both sessions succeed and only
+  session 1's cover is main; without the lock, session 2 fails 23505 on
+  `同人誌_書影_one_main_idx`. At the roles' default, SERIALIZABLE, session 2's
+  snapshot predates session 1's commit, so it fails 40001 with or without the
+  lock (never 23505, never two mains), and sync.js's 40001 retry attaches it as
+  not main; the test pins that too.
 
 ## Risks / Trade-offs
 

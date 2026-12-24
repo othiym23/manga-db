@@ -36,7 +36,7 @@ No migration, no NDL request.
 - [x] 2.4 **#518, #519 (D5).** `mise run db:test` passes, and 110 still fails
       for an `attach_doujinshi_other` name. Show that with a throwaway
       migration, not committed.
-- [ ] 2.5 **#517:** `test_attach_cover_first_is_main_race` in
+- [x] 2.5 **#517:** `test_attach_cover_first_is_main_race` in
       `tests/tooling/test_concurrency.py`, built on `_race`: session 1 attaches
       a cover to a 同人誌 with none and holds its transaction; session 2
       attaches another and waits on the row lock (`_waiting_on_lock`); session 1
