@@ -28,20 +28,32 @@ In `submit` (entry-form.js ~560), when `state.photo` is set but
   "The photo wasn't found on this device, so 「{title}」 was entered without a
   cover".
 
-The message stays until the next entry starts. _Rejected:_ blocking the send,
-because the entry matters more than its cover, and the owner can add the cover
-later from the library.
+The message stays until the next entry starts. _Implemented as:_ the form closes
+on a send, so "the form's status line" is the app's `#message` (a
+`role="status"` line above the panels), set through a new form hook, `notice`,
+and cleared when the form next opens, only if it still shows this message.
+_Rejected:_ blocking the send, because the entry matters more than its cover,
+and the owner can add the cover later from the library.
 
 ### D3. #516: a Storage 403 is a refusal, not a lapsed sign-in
 
-In `uploadOutcome` (sync.js ~619), a 403, whether it's the HTTP status or the
-body's `statusCode`, returns `attention` with `reason.code` "403". A 401 stays
+In `uploadOutcome` (sync.js ~619), a 403 (the HTTP status or the body's
+`statusCode`) whose message says the row-level security policy refused it
+returns `attention` with `reason.code` "403". Any other 403, and any 401, stays
 `auth`.
 
 - **Why:** Storage answers 403 for a policy refusal (RLS), which signing in
   again doesn't change. Holding the pass would leave every later write waiting
-  behind the cover. A lapsed token is a 401, or a 400 with `statusCode` "401",
-  as the live fixture shows.
+  behind the cover.
+- **Keyed on the message (task 2.1):** the live capture
+  (`tests/deploy/fixtures/storage_refused.json`, local stack, 2026-12-24) shows
+  a lapsed token is not a 401. An expired token, a token with a bad signature
+  and a real aal1 token the bucket's aal2 policy refuses all answer HTTP 400
+  with `statusCode` "403", `error` "Unauthorized" and `code` "AccessDenied".
+  Only `message` differs: `"exp" claim timestamp check failed`,
+  `signature verification failed`, and
+  `new row violates row-level security policy`. So the status alone can't
+  separate them, and D3 matches `/row-level security/i` on the message.
 - **The 要確認 text:**
   `attention.coverRefused`, 「表紙のアップロードが拒否されました」
   / "The cover's upload was refused".
@@ -63,13 +75,15 @@ covers a cover whose entry was dismissed while the cover was being replayed.
 
 ## Risks / Trade-offs
 
-- **A 403 that really is a lapsed session** would now go to 要確認 instead of
-  re-signing in. Supabase Storage sends 400 with `statusCode` "401" or "403" for
-  an expired JWT in some versions. The live fixture
-  (`tests/deploy/fixtures/storage_duplicate.json`) covers only the duplicate.
-  Before relying on it, capture a reply to an expired token from the local
-  stack, read-only, as the rule on live API shapes says. If an expired token
-  answers "403", D3 keys on the message instead.
+- **A 403 that really is a lapsed session** would go to 要確認 instead of
+  re-signing in if D3 keyed on the status. The capture (task 2.1) found that an
+  expired token does answer `statusCode` "403", so D3 keys on the message
+  instead, and a lapsed token stays `auth`.
+- **The message is Postgres's RLS text**, passed through by storage-api. If a
+  later storage-api rewords it, a policy refusal falls back to `auth` (today's
+  behaviour, holding the pass), never the reverse.
+  `tests/app/test_shop_entry.py` reads the captured replies, so a re-capture
+  after a stack upgrade shows it.
 
 ## Migration Plan
 

@@ -594,13 +594,21 @@ export function uploadCover(path, photo) {
   }, COVER_UPLOAD_TIMEOUT_MS);
 }
 
+// Storage's message for a refusal by the bucket's policy (RLS). Its other
+// 403s are a lapsed or bad token, and only the message tells them apart:
+// every one is HTTP 400 with statusCode "403" and code AccessDenied
+// (tests/deploy/fixtures/storage_refused.json, captured live).
+const POLICY_REFUSAL = /row-level security/i;
+
 // What an upload's reply means for the cover: null once the object is there
 // (stored now, or already: the path holds its own digest), else a replay
 // result. Storage answers some refusals with HTTP 400 and the real status in
-// the body's statusCode (as its duplicate), so that one is read first: 401
-// and 403 are auth, 429 and 5xx (or no answer) stop, any other refusal needs
-// attention.
-function uploadOutcome({ status, body, error }) {
+// the body's statusCode (as its duplicate), so that one is read first. A 403
+// the policy refused needs attention: signing in again won't change it, and
+// holding the pass would hold every later write (doujinshi-photo-fixes D3).
+// Any other 401 or 403 is auth; 429 and 5xx (or no answer) stop; any other
+// refusal needs attention.
+export function uploadOutcome({ status, body, error }) {
   if (error) return failure(error, 0);
   if ((status >= 200 && status < 300) || uploadedAlready(status, body)) return null;
   let parsed = null;
@@ -616,6 +624,9 @@ function uploadOutcome({ status, body, error }) {
     details: null,
     hint: null,
   };
+  if (code === 403 && POLICY_REFUSAL.test(reason.message)) {
+    return { outcome: "attention", status, reason };
+  }
   if (code === 401 || code === 403) return { outcome: "auth", status: code, reason };
   if (code === 429 || code >= 500) return { outcome: "stop", status, reason };
   return { outcome: "attention", status, reason };
@@ -856,16 +867,36 @@ function settle(entry) {
 // Moves a refused write to `attention`. A cart write's saved earlier status
 // goes with it: the copy never went in the cart. A refused add is marked so
 // in the adds list; it is held in `attention` until dismissed.
+// A cover whose outbox row is gone was dismissed with its entry while it was
+// being replayed: it isn't put back, and its photo goes (doujinshi-photo-fixes
+// D4, #513).
 function toAttention(entry, reason) {
-  return tx(["outbox", "attention", "cart", "adds"], "readwrite", (t) => {
-    t.objectStore("outbox").delete(entry.op_id);
-    t.objectStore("attention").put({ ...entry, reason, refused_at: new Date().toISOString() });
+  return tx(["outbox", "attention", "cart", "adds", "photos"], "readwrite", (t) => {
+    const outbox = t.objectStore("outbox");
+    if (entry.kind === "doujinshi_cover") {
+      const row = outbox.get(entry.op_id);
+      row.onsuccess = () => {
+        if (row.result) {
+          outbox.delete(entry.op_id);
+          t.objectStore("attention").put(refusedItem(entry, reason));
+        } else {
+          t.objectStore("photos").delete(entry.payload.photo_key);
+        }
+      };
+      return;
+    }
+    outbox.delete(entry.op_id);
+    t.objectStore("attention").put(refusedItem(entry, reason));
     if (entry.kind === "status" && entry.payload.to === "in cart") {
       t.objectStore("cart").delete(entry.payload.id);
       t.objectStore("cart").delete(copyLineKey(entry.payload.id));
     }
     if (entry.kind === "add") updateAdd(t, entry.op_id, { state: "refused" });
   });
+}
+
+function refusedItem(entry, reason) {
+  return { ...entry, reason, refused_at: new Date().toISOString() };
 }
 
 // The owner's dismissal of an attention item (app.js confirms a purchase

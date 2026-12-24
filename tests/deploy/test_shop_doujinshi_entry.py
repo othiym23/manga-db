@@ -9,8 +9,10 @@ against a far-off clock would be refreshed on every request, rotating the
 shared context's refresh token.
 """
 
+import json
 import re
 from datetime import datetime
+from pathlib import Path
 from urllib.parse import unquote
 from zoneinfo import ZoneInfo
 
@@ -790,16 +792,165 @@ def test_photo_upload_retried(stack, world, shop_signed_in):
         _remove_objects(stack, _bucket_objects(stack) - before)
 
 
+# Empties the `photos` store: the photo lost from the device.
+CLEAR_PHOTOS = """() => new Promise((resolve, reject) => {
+  const open = indexedDB.open("shop");
+  open.onerror = () => reject(open.error);
+  open.onsuccess = () => {
+    const t = open.result.transaction("photos", "readwrite");
+    t.objectStore("photos").clear();
+    t.oncomplete = () => { open.result.close(); resolve(); };
+    t.onerror = () => reject(t.error);
+  };
+})"""
+
+
+def test_photo_lost_before_sending(stack, world, shop_signed_in):
+    """Scenario A photo lost before sending (#515, design D2): the photo is
+    gone from the device when the entry is sent, offline so the queue can be
+    read; the entry is queued with no cover, and the app's status line says
+    the photo was lost, naming the 同人誌, until the next entry starts."""
+    page = shop_signed_in
+    context = page.context
+    title = f"{TITLE}写真紛失の本"
+    _sync_idle(page)
+    context.set_offline(True)
+    try:
+        _open_form(page)
+        page.fill("#entry-title", title)
+        _rating(page, "All ages")
+        _take_photo(page)
+        page.evaluate(CLEAR_PHOTOS)
+        _send(page)
+        assert _kinds(page) == ["doujinshi"], _device_queues(page)
+        message = page.locator("#message")
+        expect(message).to_contain_text("写真が端末に見つからない")
+        expect(message).to_contain_text(title)
+    finally:
+        context.set_offline(False)
+    _sync(page)
+    assert _recorded(stack, title) and _covers(stack, title) == []
+    expect(page.locator("#message")).to_contain_text(title)
+    _open_form(page)
+    expect(page.locator("#message")).to_be_hidden()
+    page.click("#entry-cancel")
+
+
+# Storage's live replies to refused uploads (2.1, design D3).
+REFUSED = json.loads(
+    (Path(__file__).parent / "fixtures" / "storage_refused.json").read_text()
+)
+
+
+def test_photo_upload_refused(stack, world, shop_signed_in):
+    """Scenario A refused upload needs attention (#516, design D3): Storage
+    refuses the upload by policy (the live reply: HTTP 400, statusCode
+    "403"), with a second entry waiting behind the cover; in one sync the
+    cover is listed in 要確認, keeping its photo, and the second entry is
+    recorded. Entered offline, so both wait for the same pass."""
+    page = shop_signed_in
+    context = page.context
+    posts = []
+
+    def refuse(route):
+        if route.request.method != "POST":
+            route.continue_()
+            return
+        posts.append(route.request.url)
+        route.fulfill(
+            status=REFUSED["policy"]["status"], json=REFUSED["policy"]["body"]
+        )
+
+    storage = f"**/storage/v1/object/{BUCKET}/**"
+    first, second = f"{TITLE}拒否写真の本", f"{TITLE}後続の本"
+    page.route(storage, refuse)
+    _sync_idle(page)
+    context.set_offline(True)
+    try:
+        _photo_entry(page, first)
+        _open_form(page)
+        page.fill("#entry-title", second)
+        _rating(page, "All ages")
+        _send(page)
+        assert _kinds(page) == ["doujinshi", "doujinshi", "doujinshi_cover"]
+        context.set_offline(False)
+        _open_menu(page)
+        page.click("#send")
+        cover = page.locator("#attention li[data-kind=doujinshi_cover]", has_text=first)
+        expect(cover).to_contain_text("表紙のアップロードが拒否されました")
+        _sync_idle(page)
+        assert posts, _device_queues(page)
+        assert _recorded(stack, first) and _recorded(stack, second)
+        queues = _device_queues(page)
+        assert queues["outbox"] == [], queues
+        assert [e["kind"] for e in queues["attention"]] == ["doujinshi_cover"]
+        assert len(page.evaluate(READ_PHOTOS)) == 1
+    finally:
+        context.set_offline(False)
+        page.unroute(storage)
+
+
+def test_dismissed_entry_cover_stays_dismissed(stack, world, shop_signed_in):
+    """#513 (design D4; doujinshi-entry D20, dismissing either removes
+    both): the refused entry is dismissed while its cover's replay waits on
+    its entry lookup (held by a route); once the lookup answers, the cover
+    is not put back in 要確認, and no photo is left."""
+    page = shop_signed_in
+    held = []
+
+    def hold(route):
+        if route.request.method == "GET" and not held:
+            held.append(route)  # answered below, after the dismissal
+            return
+        route.continue_()
+
+    rpc = "**/rest/v1/rpc/record_doujinshi"
+    lookup = re.compile(r"/rest/v1/doujinshi_entry\?")
+    page.route(rpc, lambda r: r.fulfill(status=400, json=REFUSAL))
+    page.route(lookup, hold)
+    released = False
+    try:
+        _open_form(page)
+        refused = f"{TITLE}取消の本"
+        page.fill("#entry-title", refused)
+        _new_circle(page, "試験取消", "シケントリケシ")
+        page.click("#entry-new-add")
+        _rating(page, "All ages")
+        _take_photo(page)
+        _send(page)
+        item = page.locator("#attention li[data-kind=doujinshi]", has_text=refused)
+        expect(item).to_be_visible()
+        for _ in range(100):
+            if held:
+                break
+            page.wait_for_timeout(100)
+        assert held, _device_queues(page)
+        item.locator("button.dismiss").click()
+        expect(page.locator("#attention li")).to_have_count(0)
+        held[0].continue_()
+        released = True
+        _sync_idle(page)
+        expect(page.locator("#attention li")).to_have_count(0)
+        assert _device_queues(page) == {"outbox": [], "attention": []}
+        assert page.evaluate(READ_PHOTOS) == []
+    finally:
+        if held and not released:
+            held[0].continue_()
+        page.unroute(lookup)
+        page.unroute(rpc)
+
+
 PHOTO_FILTER = (
     """() => getComputedStyle(document.querySelector("#entry-photo img")).filter"""
 )
 
 
 def test_photo_blur(stack, world, doujinshi, shop_signed_in):
-    """Scenarios Blurred once R-18 is chosen; All ages is clear (An adult
-    cover photo is blurred in the form): the photo, a button labelled
-    写真を表示, blurs at R-18; a tap shows it clear until the 成人指定
-    changes; All ages is clear. Then the form, left with its draft, is
+    """Scenarios Blurred once R-18 is chosen; A second tap blurs it again;
+    All ages is clear (An adult cover photo is blurred in the form): the
+    photo, a button labelled 写真を表示, blurs at R-18; a tap shows it
+    clear, a second blurs it again, and a change of 成人指定 blurs it too;
+    All ages is clear. Then the form, left with its draft, is
     opened from a circle: it starts fresh, and the draft's photo is deleted
     with the draft (review, Important 2)."""
     page = shop_signed_in
@@ -816,6 +967,14 @@ def test_photo_blur(stack, world, doujinshi, shop_signed_in):
         expect(photo).not_to_have_class(re.compile(r"\badult\b"))
         expect(photo).to_have_attribute("aria-pressed", "true")
         assert "blur" not in page.evaluate(PHOTO_FILTER)
+        # A second tap blurs it again (#514); a third shows it clear, so the
+        # 成人指定's change below is what blurs it.
+        photo.click()
+        expect(photo).to_have_class(re.compile(r"\badult\b"))
+        expect(photo).to_have_attribute("aria-pressed", "false")
+        assert "blur" in page.evaluate(PHOTO_FILTER)
+        photo.click()
+        expect(photo).not_to_have_class(re.compile(r"\badult\b"))
         page.click('#entry-rating button[data-rating="成人向け（暴力）"]')
         expect(photo).to_have_class(re.compile(r"\badult\b"))
         _rating(page, "All ages")
@@ -1237,7 +1396,7 @@ READ_UPGRADED = """() => new Promise((resolve, reject) => {
 })"""
 
 
-def test_idb_upgrade_keeps_queue(stack, world, shop_aal2_context):
+def test_idb_upgrade_keeps_queue(stack, shop_aal2_context):
     """IndexedDB version 2 (doujinshi-entry D19, Risks): a version-1 `shop`
     database opens as version 2 with `photos`, and every older store keeps
     its data (the queue, the refused list, a preference, an image, the cart)."""

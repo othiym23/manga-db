@@ -13,10 +13,10 @@ No migration, no NDL request.
 
 ## 2. Implementation (red first)
 
-- [ ] 2.1 **Capture Storage's reply to an expired token** from the local stack
+- [x] 2.1 **Capture Storage's reply to an expired token** from the local stack
       (read-only), and save it beside `storage_duplicate.json` as a fixture
       (design Risks). If it answers "403", adjust D3 before 2.3.
-- [ ] 2.2 **Stack tests, red,** in `tests/deploy/test_shop_doujinshi_entry.py`:
+- [x] 2.2 **Stack tests, red,** in `tests/deploy/test_shop_doujinshi_entry.py`:
   - "A second tap blurs it again" in `test_photo_blur`;
   - "A photo lost before sending": delete the photo from IndexedDB, send, and
     check the form's message and that no cover item is queued;
@@ -29,7 +29,7 @@ No migration, no NDL request.
 
   Each fails on today's code, except the first, which pins existing behaviour.
 
-- [ ] 2.3 **The app (D2–D4):** entry-form.js, sync.js, i18n.js
+- [x] 2.3 **The app (D2–D4):** entry-form.js, sync.js, i18n.js
       (`entry.photoLost`, `attention.coverRefused`, in ja and en),
       `mise run shop:version`. The tests in 2.2 pass. Red check per fix: disable
       only that fix, see its test fail, restore, and grep for the marker.

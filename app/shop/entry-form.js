@@ -58,8 +58,9 @@ const READING_PROBLEM = {
 };
 
 // What app.js gives: show(name) shows a panel; refresh() redraws the list
-// and search over the changed snapshot; send() runs a sync pass.
-let hooks = { show: () => {}, refresh: () => {}, send: () => {} };
+// and search over the changed snapshot; send() runs a sync pass; notice(m)
+// shows {key, title} in the app's status line, or clears this form's (null).
+let hooks = { show: () => {}, refresh: () => {}, send: () => {}, notice: () => {} };
 
 // The form's state, kept whole as the draft: {from, title, circles (サークル
 // rows; a new one carries client_key), event (即売会_id or null), round,
@@ -200,6 +201,7 @@ export async function openEntryForm({ circleId = null, from = "list" } = {}) {
     eventChanged();
   }
   sending = false;
+  hooks.notice(null);
   closeNewCircle();
   $("#entry-circle-query").value = "";
   $("#entry-photo-input").value = "";
@@ -591,6 +593,10 @@ async function submit() {
     state = null;
     swallowClicksAt($("#entry-send").getBoundingClientRect());
     hooks.show(from);
+    // The photo gone from the device: the entry went without it, and the
+    // status line (a polite live region) says so until the next entry
+    // starts (doujinshi-photo-fixes D2, #515).
+    if (photo && !stored) hooks.notice({ key: "entry.photoLost", title: payload.title });
     hooks.refresh();
     hooks.send();
   } finally {

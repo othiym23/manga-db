@@ -1,0 +1,30 @@
+{
+  "_comment": "Storage's replies to a refused POST to doujinshi_cover_image (x-upsert: false) through envoy, captured live on the local stack 2026-12-24 (supabase/storage-api in the pinned stack), with the anon apikey and as Authorization: expired, the owner's aal2 claims re-signed with exp an hour past; bad_signature, the same claims signed with another secret; policy, the owner's real aal1 token, which the bucket's aal2 policy (supabase/storage/setup.sql) refuses. Every one is HTTP 400 with statusCode \"403\", error \"Unauthorized\" and code \"AccessDenied\": only the message tells a lapsed or bad token from a policy refusal. Used by tests/app/test_shop_entry.py for sync.js uploadOutcome (doujinshi-photo-fixes D3).",
+  "expired": {
+    "status": 400,
+    "body": {
+      "statusCode": "403",
+      "error": "Unauthorized",
+      "message": "\"exp\" claim timestamp check failed",
+      "code": "AccessDenied"
+    }
+  },
+  "bad_signature": {
+    "status": 400,
+    "body": {
+      "statusCode": "403",
+      "error": "Unauthorized",
+      "message": "signature verification failed",
+      "code": "AccessDenied"
+    }
+  },
+  "policy": {
+    "status": 400,
+    "body": {
+      "statusCode": "403",
+      "error": "Unauthorized",
+      "message": "new row violates row-level security policy",
+      "code": "AccessDenied"
+    }
+  }
+}
