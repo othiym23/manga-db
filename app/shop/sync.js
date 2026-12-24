@@ -1016,14 +1016,21 @@ const LOCK_WAIT_MS = 30_000;
 async function lockedPass() {
   if (!navigator.locks?.request) return pass();
   const signal = AbortSignal.timeout(LOCK_WAIT_MS);
+  // The signal reads aborted LOCK_WAIT_MS after it was made, held or not: only
+  // a wait that never got the lock timed out, never a long pass that then
+  // failed (#391).
+  let held = false;
   try {
-    return await navigator.locks.request("shop-sync", { signal }, pass);
+    return await navigator.locks.request("shop-sync", { signal }, () => {
+      held = true;
+      return pass();
+    });
   } catch (error) {
     // WebKit rejects with the signal's reason; an engine that rejects with a
     // fresh AbortError or TimeoutError has timed out all the same (#391).
     const timedOut =
       error === signal.reason || ["AbortError", "TimeoutError"].includes(error?.name);
-    if (signal.aborted && timedOut) return { sent: 0, state: "busy" };
+    if (!held && signal.aborted && timedOut) return { sent: 0, state: "busy" };
     throw error;
   }
 }

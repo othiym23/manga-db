@@ -278,11 +278,24 @@ try {
 } catch (error) {
   lockWait = `threw ${error.name}`;
 }
+// Held, then the pass fails with an AbortError after the wait's 30 s: that
+// is the pass's failure, not a busy lock (#391, re-review N1).
+Object.defineProperty(globalThis.navigator, "locks", { configurable: true,
+  value: { request: async (_name, _options, callback) => {
+    await callback({ name: "shop-sync" }).catch(() => {});
+    throw new DOMException("transaction aborted", "AbortError");
+  } } });
+let heldThenFailed;
+try {
+  heldThenFailed = await sync.syncNow();
+} catch (error) {
+  heldThenFailed = `threw ${error.name}`;
+}
 AbortSignal.timeout = realTimeout;
 delete globalThis.navigator.locks;
 
 console.log(JSON.stringify({ dates, readings, duplicates, payloads, local, fields, undoable,
-  reapplied, replies, cover, lockWait }));
+  reapplied, replies, cover, lockWait, heldThenFailed }));
 """
 
 
@@ -568,3 +581,5 @@ def test_cover_photo_rules(answers):
 def test_lock_wait_timeout_is_busy(answers):
     # #391 item 2 (sync.js lockedPass).
     assert answers["lockWait"] == {"sent": 0, "state": "busy", "left": 0}
+    # Once held, a later AbortError is the pass's own failure.
+    assert answers["heldThenFailed"] == "threw AbortError"
