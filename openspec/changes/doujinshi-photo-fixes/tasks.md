@@ -45,15 +45,15 @@ No migration, no NDL request.
       session 1's. Red check: drop only the `FOR UPDATE` in a throwaway copy of
       the function, and see the test fail (two mains are refused by the unique
       index, so expect session 2's 23505), then discard it.
-- [ ] 2.6 Post the two labels to #423 (the dispatching session).
+- [x] 2.6 Post the new label to #423 (the dispatching session).
 
 ## 3. Verify
 
-- [ ] 3.1 `STACK_WORKERS=1 mise run check:stack`;
+- [x] 3.1 `STACK_WORKERS=1 mise run check:stack`;
       `uv run --locked pytest tests/app -q`; `mise run db:test`;
       `mise run check`;
       `mise exec -- openspec validate doujinshi-photo-fixes --strict`.
-- [ ] 3.2 A scenario → test table in the PR, for the 3 new scenarios and the
+- [x] 3.2 A scenario → test table in the PR, for the 3 new scenarios and the
       changed ones.
 - [ ] 3.3 Gate 4 on the iPhone after `deploy:sync`: the second tap re-blurs.
 - [ ] 3.4 Archive with `/opsx:archive`.
