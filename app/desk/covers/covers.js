@@ -496,6 +496,8 @@ async function attachUrl(li, url) {
 const hex = (buffer) =>
   [...new Uint8Array(buffer)].map((b) => b.toString(16).padStart(2, "0")).join("");
 
+const RACE_CODES = new Set(["40001", "23505"]);
+
 // Saving (D7): the bytes as they came, at <体現形_id>/<sha256>.<ext>; an
 // object already at that path is the same content. Then the main 書影, the
 // request rows go, and the row leaves the list.
@@ -516,16 +518,23 @@ async function saveCover(li) {
     // resource already exists".
     const exists = uploadError && String(uploadError.statusCode) === "409";
     if (uploadError && !exists) throw uploadError;
-    const { error } = await db.rpc("attach_main_cover", {
-      体現形_id: id,
-      image_path: path,
-      image_mime: mime,
-    });
+    // Two tabs saving a main cover for one volume at once can give a
+    // serialization failure (40001) or a unique violation (23505, the one-main
+    // index); the function unmarks the other main, so a second try succeeds
+    // (#467). Once is enough: a failure after it is shown plainly.
+    const attach = () =>
+      db.rpc("attach_main_cover", { 体現形_id: id, image_path: path, image_mime: mime });
+    let { error } = await attach();
+    if (error && RACE_CODES.has(error.code)) ({ error } = await attach());
     if (error) throw error;
   } catch (error) {
     console.error("cover save failed", error);
-    const detail = error?.message || error?.code;
-    say(li, detail ? "saveFailedWith" : "saveFailed", detail ? { detail } : null);
+    if (RACE_CODES.has(error?.code)) {
+      say(li, "saveRace");
+    } else {
+      const detail = error?.message || error?.code;
+      say(li, detail ? "saveFailedWith" : "saveFailed", detail ? { detail } : null);
+    }
     for (const button of li.querySelectorAll(".preview button")) button.disabled = false;
     return;
   }
