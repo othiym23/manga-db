@@ -146,7 +146,9 @@ def _read(conn: psycopg.Connection, table: str, key: Key, columns: set[str]):
 def _find_all(conn: psycopg.Connection, d: Desired, natural: dict[str, Any]):
     """Primary keys of the rows whose natural key is natural, lowest first."""
     if not natural:
-        raise ValueError(f"{d.target_table}: empty natural key for {d.source_record}")
+        raise ContractError(
+            f"{d.target_table}: empty natural key for {d.source_record}"
+        )
     pk = pk_columns(conn, d.target_table)
     cond = sql.SQL(" AND ").join(
         sql.SQL("{} IS NOT DISTINCT FROM %s").format(sql.Identifier(c)) for c in natural
@@ -507,6 +509,31 @@ def _apply_one(
     return key
 
 
+class ContractError(ValueError):
+    """apply was given rows that break its contract (issue #137): the step
+    fails as a whole, and the CLI reports it like a database error."""
+
+
+def _checked(desired: Sequence[Desired]) -> list[Desired]:
+    """desired without exact repeats. ContractError for an empty natural key,
+    and for two rows of one (source_table, source_record, target_table, part)
+    that differ: by_ref would keep the last silently."""
+    first: dict[SourceRef, Desired] = {}
+    out: list[Desired] = []
+    for d in desired:
+        if not d.natural:
+            raise ContractError(
+                f"{d.target_table}: empty natural key for {d.source_record}"
+            )
+        ref = (d.source_table, d.source_record, d.target_table, d.part)
+        if ref not in first:
+            first[ref] = d
+            out.append(d)
+        elif first[ref] != d:
+            raise ContractError(f"duplicate source/target with other values: {ref}")
+    return out
+
+
 def apply(
     conn: psycopg.Connection, desired: Sequence[Desired], report: Report
 ) -> dict[SourceRef, Key]:
@@ -516,8 +543,9 @@ def apply(
     primary key, for every row that exists (not for rows deleted in Postgres),
     and marks each such source record loaded in report (coverage D3).
 
-    Raises ValueError for a Desired with an empty natural key, and for two
-    Desired with the same (source_table, source_record, target_table, part).
+    Raises ContractError (a ValueError) for a Desired with an empty natural
+    key, and for two Desired with the same (source_table, source_record,
+    target_table, part) and different values; identical repeats are folded.
     A natural key that names several rows adopts the lowest primary key and
     reports AMBIGUOUS_KEY.
 
@@ -544,15 +572,7 @@ def apply(
     conn.execute("SET LOCAL TimeZone = 'UTC'")
     conn.execute("SET LOCAL IntervalStyle = 'postgres'")
     conn.execute("SET LOCAL extra_float_digits = 1")
-    for d in desired:
-        if not d.natural:
-            raise ValueError(
-                f"{d.target_table}: empty natural key for {d.source_record} (#137)"
-            )
-    refs = [(d.source_table, d.source_record, d.target_table, d.part) for d in desired]
-    if duplicated := sorted({r for r in refs if refs.count(r) > 1}):
-        # by_ref would keep the last silently (issue #137).
-        raise ValueError(f"duplicate source/target in desired: {duplicated}")
+    desired = _checked(desired)
     sources = [{c: to_json(v) for c, v in d.values.items()} for d in desired]
     by_ref = {
         (d.source_table, d.source_record, d.target_table, d.part): source

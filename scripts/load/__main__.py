@@ -35,6 +35,7 @@ import db
 import doujinshi
 import fields
 import labels
+import ledger
 import locks
 import magazines
 import ndl
@@ -134,6 +135,26 @@ def run_load(args: argparse.Namespace) -> int:
         conn = db.connect(dsn)
     except psycopg.OperationalError:
         print(f"cannot connect to the database at {endpoint(dsn)}", file=sys.stderr)
+        # Every run writes a coverage summary (spec): this one says why it
+        # stopped. Nothing was fetched, so it counts no table.
+        stamp = datetime.now(UTC).strftime(report_mod.STAMP_FORMAT)
+        path = coverage.write_summary(
+            REVIEW_DIR,
+            stamp,
+            coverage.summary(
+                {},
+                fetched_at=datetime.now(UTC),
+                partial=partial,
+                only=list(args.only or []),
+                allow_skips=args.allow_skips,
+                exit_status=1,
+                failed_step="database unreachable",
+                report=rep,
+                titles={},
+                images=not args.no_images,
+            ),
+        )
+        print(f"coverage summary: {path}")
         return 1
     try:
         return load_tables(args, conn, steps, rep, partial, images, pat, base_id)
@@ -238,6 +259,13 @@ def load_tables(
             except purchases.LedgerMissing as err:
                 conn.rollback()
                 print(f"{'+'.join(names)}: {err}", file=sys.stderr)
+                status = 1
+                failed_step = "+".join(names)
+                discarded = {n: len(records[n]) for n in names}
+                break
+            except ledger.ContractError as err:
+                conn.rollback()
+                print(f"{'+'.join(names)}: failed: {err}", file=sys.stderr)
                 status = 1
                 failed_step = "+".join(names)
                 discarded = {n: len(records[n]) for n in names}

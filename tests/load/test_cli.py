@@ -123,6 +123,12 @@ def test_credentials_stay_out_of_output(cli, tmp_path, capsys, monkeypatch):
     text = seen.out + seen.err
     assert "127.0.0.1:1" in text
     assert sent and all("skSENTINEL" in h["Authorization"] for h in sent)
+    # The run still writes its coverage summary, saying why it stopped.
+    (summary_path,) = (tmp_path / "data" / "review").glob("coverage-*.json")
+    written = json.loads(summary_path.read_text(encoding="utf-8"))
+    assert written["failed_step"] == "database unreachable"
+    assert written["exit_status"] == 1 and written["tables"] == {}
+    assert written["partial"] is True and written["images"] is True
     for path in tmp_path.rglob("*"):
         if path.is_file():
             text += path.read_text(encoding="utf-8", errors="replace")
@@ -584,6 +590,24 @@ def test_airtable_http_error_is_reported_without_a_traceback(
     assert status == 1
     err = capsys.readouterr().err
     assert "HTTP 503" in err and "airtable.com" not in err
+
+
+def test_ledger_contract_error_fails_the_step_not_the_run(
+    cli, monkeypatch, tmp_path, capsys
+):
+    # Issue #137: a ValueError from ledger.apply ended the run with a
+    # traceback and no summary.
+    import ledger
+
+    def boom(conn, records, report):
+        raise ledger.ContractError("duplicate source/target")
+
+    steps = {t: lambda conn, r, rep: None for t in config.AIRTABLE_TABLES}
+    steps["出版社"] = boom
+    status, _ = run_with_steps(cli, monkeypatch, tmp_path, steps, ["出版社", "stores"])
+    assert status == 1
+    assert "出版社: failed: duplicate source/target" in capsys.readouterr().err
+    assert summary(tmp_path)["failed_step"] == "出版社"
 
 
 @pytest.mark.parametrize("value", ["0", "-3", "x"])

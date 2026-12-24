@@ -176,6 +176,22 @@ def test_store_reports_a_failed_download_and_goes_on():
     assert [i.kind for i in report.items] == [Kind.SKIPPED]
 
 
+def test_same_bytes_under_two_mime_types_give_one_entry():
+    # Issue #137: the row part is the sha alone, so both paths would collide.
+    up = Counting()
+    img = images({"u1": (JPEG, "image/jpeg"), "u2": (JPEG, "image/png")}, up)
+    out = img.store(
+        "書影",
+        3,
+        [att("u1"), att("u2", "image/png", "b.png")],
+        Report(),
+        "紙単行本",
+        "r",
+    )
+    assert [o.mime for o in out] == ["image/jpeg"]
+    assert len(up.uploads) == 1
+
+
 def test_svg_is_allowed_for_marks_only():
     svg = (b"<svg/>", "image/svg+xml")
     up = Counting()

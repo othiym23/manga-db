@@ -195,7 +195,8 @@ class Images:
         """Download, address and upload each attachment of one record, in
         Airtable's order. An attachment of another MIME type, or one that
         cannot be fetched or uploaded, is SKIPPED; the others still load.
-        Two attachments with the same bytes give one entry (the first)."""
+        Two attachments with the same bytes give one entry (the first),
+        whatever their MIME types: the row part is the sha alone (#137)."""
         out: list[Stored] = []
         bucket = TABLE_BUCKET[table]
         allowed = ALLOWED[table]
@@ -222,7 +223,7 @@ class Images:
                     )
                     continue
                 path = object_path(row_id, data, mime)
-                if path not in seen and not self.uploader.exists(bucket, path):
+                if sha(path) not in seen and not self.uploader.exists(bucket, path):
                     self.uploader.upload(bucket, path, data, mime)
             except (requests.RequestException, RuntimeError, KeyError) as err:
                 # A RuntimeError's text is ours and holds no key; a requests
@@ -230,8 +231,8 @@ class Images:
                 why = str(err) if isinstance(err, RuntimeError) else type(err).__name__
                 report.add(Kind.SKIPPED, source_table, record, target, f"{name}: {why}")
                 continue
-            if path not in seen:
-                seen.add(path)
+            if sha(path) not in seen:
+                seen.add(sha(path))
                 out.append(Stored(path, mime, index))
         return out
 
