@@ -569,6 +569,9 @@ async function submit() {
     if (stored) {
       items.push({
         kind: "doujinshi_cover",
+        // The local id, so the photo is drawn as the device's row's cover
+        // until the snapshot replaces it (shop-doujinshi-covers D4).
+        meta: { ids: { 同人誌_id: ids.同人誌_id } },
         payload: {
           entry_op_id: entryOp,
           photo_key: photo.key,

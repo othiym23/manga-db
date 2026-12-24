@@ -465,6 +465,30 @@ export async function imageSrc(image) {
   return fetched.get(key);
 }
 
+// The cover photos waiting on the device (shop-doujinshi-covers D4): key in
+// `photos` → object URL, made once per page as `urls` are, and revoked by
+// forgetPhotos once the photo is gone.
+const photoUrls = new Map();
+
+// An object URL for a photo in `photos`, or null when it isn't there.
+export async function photoUrl(key) {
+  if (photoUrls.has(key)) return photoUrls.get(key);
+  const entry = await get("photos", key);
+  if (!entry) return null;
+  const blob = new Blob([entry.bytes], { type: entry.type });
+  if (!photoUrls.has(key)) photoUrls.set(key, URL.createObjectURL(blob));
+  return photoUrls.get(key);
+}
+
+// Revokes the object URLs of the photos not in `keep` (a Set of keys).
+export function forgetPhotos(keep) {
+  for (const [key, url] of photoUrls) {
+    if (keep.has(key)) continue;
+    URL.revokeObjectURL(url);
+    photoUrls.delete(key);
+  }
+}
+
 // Images fetched to show and not stored (imageSrc), one object URL per key,
 // kept for the page's life as the saved ones are (`urls`), so a redraw
 // reuses it rather than leaking a new one.

@@ -32,15 +32,16 @@
 // is read on the store's clock (receipt.js). The purchase is made under one
 // discount plan (a discount_program) or none, the store's one program unless
 // the owner chose; each line's discount is an amount (discount-plan D3, D4).
-import { coverNode } from "./adds.js";
+import { coverNode } from "./cover.js";
 import { db, REQUEST_TIMEOUT_MS, timed } from "./auth.js";
-import { amazonOf, coverOf, markOf, refreshSources, snapshot } from "./cache.js";
+import { refreshSources, snapshot } from "./cache.js";
 import { applyLabels, boardWhenText, t } from "./i18n.js";
 import { all, del, get, put, tx } from "./idb.js";
 import {
   addImage,
   compareRows,
   issueCode,
+  rowImages,
   sameStore,
   sortStores,
   storeKey,
@@ -887,22 +888,30 @@ function byPlaced(a, b) {
 // cached yet is added by a later draw (the list is drawn again once images
 // are saved). An ISBN-only line (`isbn`) whose cached cover is missing shows
 // Amazon's, fetched online (coverNode's div.cover), until a cached one
-// replaces it, so it never has two.
+// replaces it, so it never has two. A 同人誌's line (a
+// doujinshi_purchase_list row) draws its cover as its card does, blurred when
+// adult, and no mark (shop-doujinshi-covers D8).
 async function lineImages(li, row, isbn = null) {
   if (!row || li.dataset.drawing) return;
   const body = li.querySelector(".body");
   const fetched = () => body.querySelector(":scope > div.cover");
-  const needCover = !body.querySelector(":scope > img.cover, :scope > .cover-box");
+  const needCover = !body.querySelector(
+    ":scope > img.cover, :scope > .cover-box, :scope > .cover-blur",
+  );
   const needMark = !body.querySelector(":scope > img.mark");
   if (!needCover && !needMark) return;
+  const doujinshi = row["同人誌_id"] != null;
+  const { cover, mark, adult, doujinshiId } = rowImages(doujinshi ? "doujinshi" : "copy", row);
   li.dataset.drawing = "1";
   try {
     if (needCover) {
-      const drew = await addImage(body, coverOf(row) ?? amazonOf(row), "cover");
+      // A 同人誌's cover online until saved, as on its card (D4).
+      const options = { adult, doujinshiId, network: doujinshi };
+      const drew = await addImage(body, cover, "cover", options);
       if (drew) fetched()?.remove();
       else if (isbn && !fetched()) body.prepend(coverNode(isbn));
     }
-    if (needMark) await addImage(body, markOf(row), "mark");
+    if (needMark) await addImage(body, mark, "mark");
   } finally {
     delete li.dataset.drawing;
   }

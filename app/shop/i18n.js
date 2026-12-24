@@ -67,6 +67,8 @@ export const LABELS = {
     form: "著作の形式",
     clearFilter: "絞り込みを解除",
     cover: "書影",
+    // A blurred adult 同人誌 cover, a control (shop-doujinshi-covers D5).
+    showCover: "表紙を表示",
     amazonTag: "Amazon",
     mark: "マーク",
     addToCart: "カゴに入れる",
@@ -450,6 +452,7 @@ export const LABELS = {
     form: "Genre and form",
     clearFilter: "Clear filter",
     cover: "Cover",
+    showCover: "Show cover",
     amazonTag: "Amazon",
     mark: "Imprint mark",
     addToCart: "Add to cart",

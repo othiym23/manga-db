@@ -52,7 +52,7 @@ No migration, no NDL request, no euterpe request.
 - [x] 2.4 **The snapshot and the saving pass (D1, D3).** `cache.js`: the source,
       the 同人誌 cover map, and the covers in `imagesOf` order and in
       `keepKeys`. `app.js`: `saveImages` passes them. 2.2's tests pass.
-- [ ] 2.5 **The helper and the blur (D2, D5, D6).**
+- [x] 2.5 **The helper and the blur (D2, D5, D6).**
   - `lists.js`: `rowImages`, `addImage`'s `{network, adult, doujinshiId}`, the
     `revealed` set, and the 同人誌 card's cover.
   - `shop.css`: the blur and the row layouts.
@@ -61,15 +61,15 @@ No migration, no NDL request, no euterpe request.
   - Red check: disable only the `adult` flag (always false), marked
     `// DISABLED FOR RED CHECK`; see "Blurred on the market card" fail; restore
     it, and grep for the marker.
-- [ ] 2.6 **The views (D7, D8).** `search.js`: the owned match keeps its holding
+- [x] 2.6 **The views (D7, D8).** `search.js`: the owned match keeps its holding
       row; covers on the owned, add and 同人誌 rows and on the circle rows.
       `cart.js`: `lineImages` for 同人誌 rows. 2.3's 検索, circle and board
       tests pass.
-- [ ] 2.7 **The waiting photo (D4).** `sync.js`: the server id onto the cover's
+- [x] 2.7 **The waiting photo (D4).** `sync.js`: the server id onto the cover's
       requeued write. The helper's photo map and its object URLs. 2.3's entry
       tests pass. Red check: drop only the `meta.同人誌_id` write, marked as in
       2.5; see "Recorded, upload still waiting" fail; restore it.
-- [ ] 2.8 `mise run shop:version`. Put the new label in the report for #423 (the
+- [x] 2.8 `mise run shop:version`. Put the new label in the report for #423 (the
       dispatching session posts it: an implementer makes no GitHub request).
 
 ## 3. Verify

@@ -2,7 +2,15 @@
 // client/shopping-pwa; design D10). Everything here reads the snapshot's rows
 // on the device; the filter is never sent to the server. Cards are built with
 // textContent only.
-import { amazonOf, coverOf, imageKey, imageUrl, markOf } from "./cache.js";
+import {
+  amazonOf,
+  coverOf,
+  imageKey,
+  imageSrc,
+  imageUrl,
+  markOf,
+  photoUrl,
+} from "./cache.js";
 import { amazonMark } from "./cover.js";
 import { applyLabels, t } from "./i18n.js";
 
@@ -373,16 +381,88 @@ export function renderDoujinshiCard(row) {
     if (!MARKABLE_BOUGHT.includes(row.status)) card.querySelector("button.bought").remove();
   }
   applyLabels(card);
+  // Its cover, and no mark (shop-doujinshi-covers D2, D6): saved at sync,
+  // and online until then, so a cover just uploaded shows before the next
+  // images run saves it (D4).
+  const { cover, adult, doujinshiId } = rowImages("doujinshi", row);
+  addImage(card, cover, "cover", { adult, doujinshiId, network: true });
   return card;
 }
 
-// Adds a cached image to the card once it is read: the cover first, the mark
+// 同人誌 covers (shop-doujinshi-covers) -------------------------------------
+
+// What rowImages reads for a 同人誌, set by app.js from the snapshot and the
+// queues before each draw (setDoujinshiImages): 同人誌_id → its main cover
+// (cache.js doujinshiCovers), 同人誌_id → its waiting photo's key
+// (photoKeys), and whether a 成人指定 blurs (entry.js isAdult over the
+// snapshot's 成人指定 rows).
+let doujinshiImages = { covers: new Map(), photos: new Map(), adult: () => false };
+
+export function setDoujinshiImages({ covers, photos, adult }) {
+  doujinshiImages = { covers, photos, adult };
+}
+
+// The 同人誌 whose adult cover a tap has shown clear (D5): kept in memory
+// only, so the page's next load, when the app is reopened, blurs them again.
+const revealed = new Set();
+
+// A row's cover, mark and blur (D2), as {cover, mark, adult, doujinshiId}.
+// kind "copy" (a shop_copy row) and "owned" (an isbn_holding row): the stored
+// 書影, else Amazon's image, and the 結合商標. "doujinshi" (a 同人誌_一覧,
+// doujinshi_purchase_list or circle_or_title_lookup row): the photo waiting
+// on the device ({photo: key}, D4), else its main cover; no mark; blurred
+// when its 成人指定 is adult. "add": none (its row draws cover.js coverNode).
+export function rowImages(kind, row) {
+  const none = { cover: null, mark: null, adult: false, doujinshiId: null };
+  if (kind === "add" || !row) return none;
+  if (kind === "doujinshi") {
+    const id = row["同人誌_id"];
+    const photo = doujinshiImages.photos.get(id);
+    return {
+      cover: photo ? { photo } : (doujinshiImages.covers.get(id) ?? null),
+      mark: null,
+      adult: doujinshiImages.adult(row["成人指定"]),
+      doujinshiId: id,
+    };
+  }
+  return { ...none, cover: coverOf(row) ?? amazonOf(row), mark: markOf(row) };
+}
+
+// Shows a 同人誌's blurred covers clear wherever they are drawn, now and in
+// later draws (D5); the redraw is in place, so scroll and focus stay put.
+export function revealCover(doujinshiId) {
+  revealed.add(String(doujinshiId));
+  for (const button of document.querySelectorAll(
+    `button.cover-blur[data-doujinshi-id="${CSS.escape(String(doujinshiId))}"]`,
+  )) {
+    button.setAttribute("aria-pressed", "true");
+  }
+}
+
+// The image's URL: a waiting photo's from `photos`; else the saved copy's;
+// else, with `network`, imageSrc's download, shown and never stored.
+function urlOf(image, network) {
+  if (image.photo) return photoUrl(image.photo);
+  return network ? imageSrc(image) : imageUrl(imageKey(image));
+}
+
+// Adds an image to the card once it is read: the cover first, the mark
 // last. A missing image adds nothing, so its place stays empty. Resolves
 // whether it drew. The 会計 board's lines draw theirs with it too
-// (shop-checkout-polish D4).
-export async function addImage(card, image, className) {
+// (shop-checkout-polish D4), and the 検索 and circle rows
+// (shop-doujinshi-covers D2). Read from the device's cache, or with
+// `network` from the network when not saved (imageSrc). An `adult` cover is
+// wrapped in button.cover-blur, labelled 「表紙を表示」 and pressed once
+// shown clear (D5); a waiting photo marks the card data-cover-source="photo"
+// (D4).
+export async function addImage(
+  card,
+  image,
+  className,
+  { network = false, adult = false, doujinshiId = null } = {},
+) {
   if (!image) return false;
-  const url = await imageUrl(imageKey(image));
+  const url = await urlOf(image, network);
   if (!url) return false;
   const img = document.createElement("img");
   img.className = className;
@@ -391,6 +471,20 @@ export async function addImage(card, image, className) {
   img.tabIndex = 0;
   if (className !== "cover") {
     card.append(img);
+    return true;
+  }
+  if (image.photo) card.dataset.coverSource = "photo";
+  if (adult) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "cover-blur";
+    button.dataset.doujinshiId = String(doujinshiId);
+    button.dataset.i18nLabel = "showCover";
+    button.setAttribute("aria-label", t("showCover"));
+    button.setAttribute("aria-pressed", String(revealed.has(String(doujinshiId))));
+    img.tabIndex = -1; // the button takes focus
+    button.append(img);
+    card.prepend(button);
     return true;
   }
   if (image.bucket !== "amazon") {
@@ -479,8 +573,9 @@ export function renderCard(row, { list = false, named = [] } = {}) {
   setCartButton(card, row.status);
   applyLabels(card);
   // A stored 書影 always wins; Amazon's image stands in for a missing one.
-  addImage(card, coverOf(row) ?? amazonOf(row), "cover");
-  addImage(card, markOf(row), "mark");
+  const { cover, mark } = rowImages("copy", row);
+  addImage(card, cover, "cover");
+  addImage(card, mark, "mark");
   return card;
 }
 

@@ -11,7 +11,7 @@
 // "kept", "withdrawn"), or "refused" when the API refused it. scan.js reads `isbn` and
 // `state` to tell an ISBN waiting to be added.
 import { snapshot } from "./cache.js";
-import { amazonImg } from "./cover.js";
+import { coverNode } from "./cover.js";
 import { applyLabels, t } from "./i18n.js";
 import { all } from "./idb.js";
 import { ISBN_CODE, normalizeIsbn } from "./isbn.js";
@@ -674,23 +674,6 @@ const sameText = (a, b) => {
   const fold = (text) => (text ?? "").normalize("NFKC").replace(/\s+/g, " ").trim();
   return fold(a) !== "" && fold(a) === fold(b);
 };
-
-// The add's cover (shop-adds-polish D13; spec: An add's cover, when shown, is
-// never stored): a fixed 52 × 74 box, always drawn so the card's layout never
-// depends on the image, holding Amazon's image (cover.js `amazonImg`: by the
-// ISBN-10, a 978 ISBN only, the host's 1 × 1 "no image" reply hidden), set
-// only while online. The service worker ignores cross-origin requests and the
-// precache never names the host, so the app stores no cover here; the
-// browser's own HTTP cache is not the app's. The 会計 board's ISBN-only lines
-// use it too (receipt-details D27).
-export function coverNode(isbn) {
-  const box = document.createElement("div");
-  box.className = "cover";
-  if (!navigator.onLine) return box;
-  const img = amazonImg(isbn);
-  if (img) box.append(img);
-  return box;
-}
 
 function foundNode(found, title, isbn) {
   const block = document.createElement("div");

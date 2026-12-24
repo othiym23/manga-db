@@ -6,8 +6,16 @@
 // circle match over the cached サークル, so it works offline. Results are
 // built with textContent only; a listed or pending copy is shown as the
 // list's card, with its cart button (#268).
+import { coverNode } from "./cover.js";
 import { applyLabels, currentLang } from "./i18n.js";
-import { isLocalCopy, MARKABLE_BOUGHT, renderCard, titleNodes } from "./lists.js";
+import {
+  addImage,
+  isLocalCopy,
+  MARKABLE_BOUGHT,
+  renderCard,
+  rowImages,
+  titleNodes,
+} from "./lists.js";
 
 // The owned set, as the schema's is_owned() defines it (and scan.js).
 const OWNED = new Set(["purchased", "shelved", "boxed", "stored", "superseded"]);
@@ -31,7 +39,9 @@ function byResult(a, b) {
 }
 
 // Match = {source: "copy" | "owned" | "doujinshi" | "add", key, title,
-// volume, isbn, status, reason, row, undo}; `undo` is a 同人誌's
+// volume, isbn, status, reason, row, holding, book, undo}; `holding` is an
+// owned match's isbn_holding row and `book` a 同人誌's 同人誌_一覧 row, for
+// their images (shop-doujinshi-covers D7); `undo` is a 同人誌's
 // undoableCopy (undo-bought D1); `row` is a copy's shop_copy row (a
 // pending copy's is marked `unlisted`, as scan.js marks its own, so the cart
 // adds it to the device's shop_copy). `status` is the copy's status, "owned", a
@@ -81,6 +91,7 @@ export function searchTitles(
       isbn: row.isbn ?? null,
       status: "owned",
       reason: null,
+      holding: row,
     });
   }
   const local = localStatuses(wanted);
@@ -95,6 +106,7 @@ export function searchTitles(
       isbn: null,
       status: state === "owned" ? "owned" : (status ?? "none"),
       reason: null,
+      book: row,
       undo: undoableCopy(row, local),
     });
   }
@@ -140,10 +152,37 @@ function unboughtButton(copy) {
   return button;
 }
 
+// A row's images (shop-doujinshi-covers D2, D6, D7): its text moves into
+// div.text, with the cover before it and the mark after, read from the
+// device, else from the network without saving (lists.js addImage); an add
+// with an ISBN has cover.js coverNode's fixed box instead, online only.
+// data-images="settled" once each image is drawn or found missing.
+function withImages(li, kind, row, isbn = null) {
+  const text = document.createElement("div");
+  text.className = "text";
+  text.append(...li.childNodes);
+  li.append(text);
+  if (kind === "add") {
+    if (isbn) li.prepend(coverNode(isbn));
+    li.dataset.images = "settled";
+    return;
+  }
+  const { cover, mark, adult, doujinshiId } = rowImages(kind, row);
+  Promise.allSettled([
+    addImage(li, cover, "cover", { network: true, adult, doujinshiId }),
+    addImage(li, mark, "mark", { network: true }),
+  ]).then(() => {
+    li.dataset.images = "settled";
+  });
+}
+
+const IMAGE_ROWS = { owned: "holding", doujinshi: "book" };
+
 // One <li> per match: data-source, data-status, and the copy id, 体現形 id or
 // op id; the title and volume, the ISBN when there is one, and the status; a
-// 同人誌 with a `purchased` copy, 「買いたいに戻す」 (undo-bought D1). A
-// listed copy's <li> holds its card instead (lists.js renderCard, #268).
+// 同人誌 with a `purchased` copy, 「買いたいに戻す」 (undo-bought D1); its
+// images (withImages). A listed copy's <li> holds its card instead (lists.js
+// renderCard, #268).
 export function renderResults(matches) {
   const items = matches.map((match) => {
     const li = document.createElement("li");
@@ -166,6 +205,7 @@ export function renderResults(matches) {
     if (match.reason) li.append(line("reason", null, `reason.${match.reason}`));
     if (match.undo) li.append(unboughtButton(match.undo));
     applyLabels(li);
+    withImages(li, match.source, match[IMAGE_ROWS[match.source]], match.isbn);
     return li;
   });
   return items;
@@ -361,6 +401,7 @@ export function renderCircles(
         bought.dataset.status = copy.status;
         li.append(bought);
       }
+      withImages(li, "doujinshi", row);
       list.append(li);
     }
     const add = document.createElement("button");

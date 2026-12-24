@@ -694,11 +694,14 @@ def _recorded(stack, title: str) -> bool:
         )
 
 
-def _photo_entry(page, title: str) -> None:
-    """Enters `title`, all ages, with the cover fixture as its photo."""
+def _photo_entry(page, title: str, status: str | None = None) -> None:
+    """Enters `title`, all ages, with the cover fixture as its photo, and
+    `status` (else the form's default, purchased)."""
     _open_form(page)
     page.fill("#entry-title", title)
     _rating(page, "All ages")
+    if status:
+        _status(page, status).click()
     _take_photo(page)
     _send(page)
 
@@ -727,7 +730,7 @@ def test_photo_offline_uploaded_later(
         _sync_idle(page)
         context.set_offline(True)
         title = f"{TITLE}写真の本"
-        _photo_entry(page, title)
+        _photo_entry(page, title, "want")  # wanted: on the market list
         assert _kinds(page) == ["doujinshi", "doujinshi_cover"], _device_queues(page)
         (cover,) = [e for e in _outbox(page) if e["kind"] == "doujinshi_cover"]
         (entry,) = [e for e in _outbox(page) if e["kind"] == "doujinshi"]
@@ -738,6 +741,7 @@ def test_photo_offline_uploaded_later(
         # Entered offline, shown at once: the card, a local row, shows the
         # photo as its cover.
         waiting = _card(page, entry["meta"]["ids"]["個別資料_id"])
+        expect(waiting).to_be_visible()
         expect(waiting.locator("img.cover")).to_have_count(1)
         expect(waiting).to_have_attribute("data-cover-source", "photo")
         page.close()
@@ -763,6 +767,7 @@ def test_photo_offline_uploaded_later(
         assert f"{BUCKET}/{path}" in page.evaluate(shop_stack.IMAGE_KEYS)
         _preset(page, "market")
         card = _card(page, _copy_of(stack, title))
+        expect(card).to_be_visible()
         expect(card.locator("img.cover")).to_have_count(1)
         expect(card).not_to_have_attribute("data-cover-source", "photo")
     finally:
@@ -832,7 +837,7 @@ def test_photo_upload_retried(stack, world, shop_signed_in):
     page.route(storage, refuse)
     title = f"{TITLE}再送の本"
     try:
-        _photo_entry(page, title)
+        _photo_entry(page, title, "want")  # wanted: on the market list
         for _ in range(200):
             if posts and _recorded(stack, title):
                 break
@@ -860,6 +865,7 @@ def test_photo_upload_retried(stack, world, shop_signed_in):
         _from_menu(page, '[data-menu="list"]')
         _preset(page, "market")
         card = _card(page, _copy_of(stack, title))
+        expect(card).to_be_visible()
         expect(card.locator("img.cover")).to_have_count(1)
         expect(card).to_have_attribute("data-cover-source", "photo")
         page.unroute(attach)

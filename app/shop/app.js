@@ -32,12 +32,15 @@ import {
 } from "./auth.js";
 import {
   cacheImages,
+  doujinshiCovers,
+  forgetPhotos,
   hasRoom,
   imageKey,
   imagesOf,
   keepKeys,
   OWNED_IMAGE_BYTES,
   ownedImagesOf,
+  photoKeys,
   pruneImages,
   snapshot,
 } from "./cache.js";
@@ -92,7 +95,7 @@ import {
   tidyMoney,
   toggleCart,
 } from "./cart.js";
-import { refusalField } from "./entry.js";
+import { isAdult, refusalField } from "./entry.js";
 import { initEntryForm, openBoughtSheet, openEntryForm, unmarkBought } from "./entry-form.js";
 import { applyLabels, currentLang, setLang, t } from "./i18n.js";
 import { all, del, get, keys, put } from "./idb.js";
@@ -105,8 +108,10 @@ import {
   renderFilter,
   renderList as listNodes,
   resolveFilter,
+  revealCover,
   rowsFor,
   sectionOf,
+  setDoujinshiImages,
   storeValue,
 } from "./lists.js";
 import { pressGuard } from "./press.js";
@@ -562,6 +567,26 @@ const listPress = pressGuard($("#list"));
 let drawing = 0; // the latest redraw's number
 let latestDraw = null; // and its promise
 
+// What lists.js draws 同人誌 covers from (shop-doujinshi-covers D2, D4, D5),
+// read afresh before each draw: the main covers, the photos waiting in the
+// outbox and in 要確認, and the 成人指定. A photo no longer waiting gives up
+// its object URL.
+async function loadDoujinshiImages() {
+  const [covers, ratings, outbox, attention] = await Promise.all([
+    snapshot("同人誌_書影"),
+    snapshot("成人指定"),
+    all("outbox"),
+    all("attention"),
+  ]);
+  const photos = photoKeys([...outbox, ...attention]);
+  forgetPhotos(new Set(photos.values()));
+  setDoujinshiImages({
+    covers: doujinshiCovers(covers),
+    photos,
+    adult: (name) => isAdult(name, ratings),
+  });
+}
+
 function renderList() {
   if (listPress.pressing()) return listPress.owe(renderList);
   drawing += 1;
@@ -570,6 +595,7 @@ function renderList() {
 }
 
 async function drawList(draw) {
+  await loadDoujinshiImages();
   const [
     copies,
     storeRows,
@@ -1379,12 +1405,29 @@ async function confirmRecorded() {
   showRecorded(last === null ? t("purchaseRecordedShort") : `${t("purchaseRecorded")}${last}`);
 }
 
-// A cover or mark, tapped (on the list or a result's card): shown full size
-// until the next tap.
+// A cover or mark, tapped (on the list or a result's card, a 検索 or circle
+// row, a 会計 line): shown full size until the next tap.
 // In the split a tap on a 新刊 row chooses it instead (ipad-triage-split D2),
 // and the detail pane's cover and mark show full size.
+// A blurred 同人誌 cover is shown clear by its first tap, not full size; once
+// clear, a tap shows it full size (shop-doujinshi-covers D5).
+const FULL_SIZE = [
+  "article.card img",
+  "#triage-detail .candidate-detail img",
+  "#search-results li > img",
+  "#search-results li > .cover-blur img",
+  "#circle-results li > img",
+  "#circle-results li > .cover-blur img",
+  "#board-lines .body > img",
+  "#board-lines .body > .cover-blur img",
+].join(", ");
 $("#app").addEventListener("click", (event) => {
-  const img = event.target.closest("article.card img, #triage-detail .candidate-detail img");
+  const blur = event.target.closest("button.cover-blur");
+  if (blur?.getAttribute("aria-pressed") === "false") {
+    revealCover(blur.dataset.doujinshiId);
+    return;
+  }
+  const img = blur ? blur.querySelector("img") : event.target.closest(FULL_SIZE);
   if (!img || (isSplit() && img.closest("#triage-list-pane"))) return;
   $("#full img").src = img.src;
   $("#full img").alt = img.alt;
@@ -1554,6 +1597,7 @@ function scheduleLookup(needle) {
 async function renderSearch({ lookup = true } = {}) {
   const run = ++searchRuns;
   const query = $("#search-input").value;
+  await loadDoujinshiImages();
   const [copies, pending, holdings, books, wanted, circles, placements, standIns, adds] =
     await Promise.all([
       snapshot("shop_copy"),

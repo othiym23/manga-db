@@ -7489,12 +7489,14 @@ def test_owned_result_images(stack, world, shop_signed_in):
     owned_match = page.locator(
         '#search-results li[data-source="owned"]', has_text=f"{TITLE}G 1"
     )
+    expect(owned_match).to_be_visible()
     expect(owned_match.locator("img.cover")).to_have_count(1)
     expect(owned_match.locator("img.mark")).to_have_count(1)
     assert owned_match.evaluate("(li) => li.firstElementChild.matches('img.cover')")
     assert owned_match.evaluate("(li) => li.lastElementChild.matches('img.mark')")
     status_online = owned_match.locator(".status").text_content()
     add_match = page.locator(f'#search-results li[data-op-id="{add_op}"]')
+    expect(add_match).to_be_visible()
     expect(add_match.locator(".cover img")).to_be_visible()
     assert _amazon_url(COVERED) in hosted
     assert not {keys["cover1"], keys["mark"]} & set(page.evaluate(IMAGE_KEYS))

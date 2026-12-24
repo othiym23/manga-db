@@ -629,7 +629,9 @@ export function uploadOutcome({ status, body, error }) {
 // still queued (which replay order never leaves behind) stops the pass.
 // 2. the upload, to coverPath with upsert off. 3. attach_doujinshi_cover,
 // idempotent by path, so a replay writes nothing. settle then deletes the
-// photo.
+// photo. A failure once the 同人誌 is known carries its id (同人誌_id), which
+// the pass keeps on the cover's write, so the waiting photo is still drawn
+// as the server row's cover (shop-doujinshi-covers D4).
 async function replayCover({ payload: { entry_op_id, photo_key, mime, sha256 } }) {
   const found = await withRetry(
     timedRequest((signal) =>
@@ -655,7 +657,7 @@ async function replayCover({ payload: { entry_op_id, photo_key, mime, sha256 } }
   }
   const path = coverPath(bookId, sha256, mime);
   const refused = uploadOutcome(await uploadCover(path, { type: mime, bytes: photo.bytes }));
-  if (refused) return refused;
+  if (refused) return { ...refused, 同人誌_id: bookId };
   const { error, status } = await withRetry(
     timedRequest((signal) =>
       db
@@ -663,7 +665,7 @@ async function replayCover({ payload: { entry_op_id, photo_key, mime, sha256 } }
         .abortSignal(signal),
     ),
   );
-  return error ? failure(error, status) : DONE;
+  return error ? { ...failure(error, status), 同人誌_id: bookId } : DONE;
 }
 
 // A kind with no replay here stays queued and is skipped: it never holds up
@@ -970,6 +972,10 @@ async function pass() {
     if (!entry) break;
     tried.add(entry.op_id);
     const result = await REPLAY[entry.kind](entry);
+    // A cover's 同人誌, read before its upload failed, kept on its write
+    // (shop-doujinshi-covers D4).
+    const learned =
+      result.同人誌_id == null ? {} : { meta: { ...entry.meta, 同人誌_id: result.同人誌_id } };
     if (result.outcome === "done" || result.outcome === "replayed") {
       await settle(entry);
       sent += 1;
@@ -977,12 +983,16 @@ async function pass() {
       continue;
     }
     if (result.outcome === "attention") {
-      await toAttention(entry, result.reason);
+      await toAttention({ ...entry, ...learned }, result.reason);
       changed();
       continue;
     }
     // stop, auth, or 40001 past its retries: keep it, and keep the order.
-    await requeue(entry, { attempts: entry.attempts + 1, last_error: result.reason.message });
+    await requeue(entry, {
+      attempts: entry.attempts + 1,
+      last_error: result.reason.message,
+      ...learned,
+    });
     if (result.outcome === "auth") return { sent, ...(await settleAuth(result.status, result.reason)) };
     if (result.outcome === "stop") return { sent, state: "offline" };
     break; // retry: the network answers, so the snapshot still refreshes
