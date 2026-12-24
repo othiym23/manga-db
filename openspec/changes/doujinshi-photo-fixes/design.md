@@ -23,7 +23,7 @@ In `submit` (entry-form.js ~560), when `state.photo` is set but
 `get("photos", photo.key)` finds nothing:
 
 - the entry is queued without a cover item, as today;
-- the form's status line, which is a polite live region, says
+- the app's status line, which is a polite live region, says
   `entry.photoLost`: 「写真が端末に見つからないため、表紙なしで「{title}」を登録しました」 /
   "The photo wasn't found on this device, so 「{title}」 was entered without a
   cover".
@@ -31,33 +31,35 @@ In `submit` (entry-form.js ~560), when `state.photo` is set but
 The message stays until the next entry starts. _Implemented as:_ the form closes
 on a send, so "the form's status line" is the app's `#message` (a
 `role="status"` line above the panels), set through a new form hook, `notice`,
-and cleared when the form next opens, only if it still shows this message.
-_Rejected:_ blocking the send, because the entry matters more than its cover,
-and the owner can add the cover later from the library.
+and cleared when the form next opens. It is kept apart from the app's other
+messages and shown after them, so a failure or a refused pass shown meanwhile
+doesn't replace it (review M3). _Rejected:_ blocking the send, because the entry
+matters more than its cover, and the owner can add the cover later from the
+library.
 
-### D3. #516: a Storage 403 is a refusal, not a lapsed sign-in
+### D3. #516 withdrawn: every Storage 403 on a cover is curable by signing in
 
-In `uploadOutcome` (sync.js ~619), a 403 (the HTTP status or the body's
-`statusCode`) whose message says the row-level security policy refused it
-returns `attention` with `reason.code` "403". Any other 403, and any 401, stays
-`auth`.
+#516 asked for a Storage 403 to go to 要確認, on the premise that a policy
+refusal is permanent. It isn't, for this bucket. The cover bucket's one policy
+(`manga_megami_owner_aal2`, `supabase/storage/setup.sql`) is `TO authenticated`,
+and its only condition beyond the bucket name is `aal = 'aal2'`. So Storage's
+`new row violates row-level security policy` means a token below aal2, or the
+anon key (no session), and signing in again cures both. The owner withdrew #516
+on 2026-12-24 on the review's finding.
 
-- **Why:** Storage answers 403 for a policy refusal (RLS), which signing in
-  again doesn't change. Holding the pass would leave every later write waiting
-  behind the cover.
-- **Keyed on the message (task 2.1):** the live capture
-  (`tests/deploy/fixtures/storage_refused.json`, local stack, 2026-12-24) shows
-  a lapsed token is not a 401. An expired token, a token with a bad signature
-  and a real aal1 token the bucket's aal2 policy refuses all answer HTTP 400
-  with `statusCode` "403", `error` "Unauthorized" and `code` "AccessDenied".
-  Only `message` differs: `"exp" claim timestamp check failed`,
+- **The evidence (task 2.1):** the live capture,
+  `tests/deploy/fixtures/storage_refused.json` (local stack, 2026-12-24). An
+  expired token, a token with a bad signature, and the owner's real aal1 token
+  all answer HTTP 400 with `statusCode` "403", `error` "Unauthorized" and `code`
+  "AccessDenied". Only `message` differs: `"exp" claim timestamp check failed`,
   `signature verification failed`, and
-  `new row violates row-level security policy`. So the status alone can't
-  separate them, and D3 matches `/row-level security/i` on the message.
-- **The 要確認 text:**
-  `attention.coverRefused`, 「表紙のアップロードが拒否されました」
-  / "The cover's upload was refused".
-- PostgREST's own 403s keep `classifyError`'s `auth`: they aren't this path.
+  `new row violates row-level security policy`. Every one is a session problem.
+- **Kept:** `uploadOutcome` treats 401 and 403 as `auth`, as before: the pass
+  holds, `leftAfterAuthError` re-reads the session, and the cover stays queued
+  with its photo. Size and MIME refusals still fall through to `attention`.
+- **Pinned:** `tests/app/test_shop_entry.py` (`cover.refused`: each captured
+  reply → `auth`), and `test_photo_upload_retried`, whose first upload gets the
+  RLS reply and whose cover stays queued, never in 要確認.
 
 ### D4. #513: don't resurrect a dismissed cover
 
@@ -66,11 +68,17 @@ transaction. If it's gone, the owner has dismissed it, so the cover is not put
 in `attention`, and any photo still under its `photo_key` is deleted. That
 covers a cover whose entry was dismissed while the cover was being replayed.
 
+The pass's requeue (after a `stop`, `auth` or `retry` outcome) does the same for
+every kind: in one transaction it writes the entry back only if its outbox row
+is still there (review I1), so a cover dismissed while its lookup failed isn't
+put back either.
+
 ### D5. Tests and the naming check
 
 - **#518:** pgTAP 110's two lookbehinds become alternations of the exact names,
   `(?<!record_)(?<!attach_)` → a check that exempts only `record_doujinshi` and
-  `attach_doujinshi_cover`.
+  `attach_doujinshi_cover`, on both sides (`\w(record|attach)_doujinshi`,
+  `record_doujinshi\w`, `attach_doujinshi(?!_cover\M)`; review M1).
 - **#519:** `test_idb_upgrade_keeps_queue` drops the `world` fixture.
 - **#517:** `test_attach_cover_first_is_main_race` runs the race at READ
   COMMITTED, where the `FOR UPDATE` decides it: both sessions succeed and only
@@ -82,15 +90,9 @@ covers a cover whose entry was dismissed while the cover was being replayed.
 
 ## Risks / Trade-offs
 
-- **A 403 that really is a lapsed session** would go to 要確認 instead of
-  re-signing in if D3 keyed on the status. The capture (task 2.1) found that an
-  expired token does answer `statusCode` "403", so D3 keys on the message
-  instead, and a lapsed token stays `auth`.
-- **The message is Postgres's RLS text**, passed through by storage-api. If a
-  later storage-api rewords it, a policy refusal falls back to `auth` (today's
-  behaviour, holding the pass), never the reverse.
-  `tests/app/test_shop_entry.py` reads the captured replies, so a re-capture
-  after a stack upgrade shows it.
+- **A cover held behind a session problem holds the pass,** as before: the later
+  writes wait until the owner signs in again. That is the cure, and the app
+  already sends the owner to sign-in when the session has left aal2.
 
 ## Migration Plan
 

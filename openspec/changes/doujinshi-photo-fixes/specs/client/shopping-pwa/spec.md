@@ -33,11 +33,9 @@ the device to a stored size the design sets, as PNG, JPEG or WebP. The photo
 SHALL wait on the device, surviving closing the app, until its entry is
 recorded; it SHALL then be uploaded to the 同人誌 cover bucket and attached to
 the 同人誌 as its cover (spec catalog/doujinshi), and only then removed from the
-device. An upload that fails SHALL be retried on the write queue's triggers. An
-upload Storage refuses as not allowed SHALL NOT be retried: the cover SHALL be
-listed as needing attention, and the other waiting writes SHALL still be sent.
-If the photo is no longer on the device when the entry is sent, the entry SHALL
-be sent without a cover, and the form SHALL say that the photo was lost, naming
+device. An upload that fails SHALL be retried on the write queue's triggers. If
+the photo is no longer on the device when the entry is sent, the entry SHALL be
+sent without a cover, and the app SHALL say that the photo was lost, naming
 the 同人誌. The app SHALL count photos waiting with the waiting writes.
 
 #### Scenario: Photo taken offline, uploaded later
@@ -58,15 +56,8 @@ the 同人誌. The app SHALL count photos waiting with the waiting writes.
   then pulls down to sync
 - **THEN** the photo is uploaded and attached, once
 
-#### Scenario: A refused upload needs attention
-
-- **WHEN** the entry is recorded, Storage refuses the photo's upload as not
-  allowed, and another write is waiting behind it
-- **THEN** the cover is listed as needing attention, and the other write is sent
-  in the same sync
-
 #### Scenario: A photo lost before sending
 
 - **WHEN** the owner sends an entry whose photo is no longer on the device
-- **THEN** the entry is sent with no cover, and the form says the photo was
+- **THEN** the entry is sent with no cover, and the app says that the photo was
   lost, naming the 同人誌

@@ -136,7 +136,7 @@ SELECT is_empty(
     $$
         SELECT proname FROM pg_proc
         WHERE pronamespace = 'public'::regnamespace
-          AND prosrc ~ ('section_シリーズ|section_統制語|小売店_section|section_id|(?<!catalog/)(?<!record_)(?<!attach_)doujinshi(?!_purchase_list|_entry|-entry)|record_doujinshi\w|attach_doujinshi(?!_cover\M)|_review|serialization_status|書籍jan|'
+          AND prosrc ~ ('section_シリーズ|section_統制語|小売店_section|section_id|(?<!catalog/)(?<!record_)(?<!attach_)doujinshi(?!_purchase_list|_entry|-entry)|\w(record|attach)_doujinshi|record_doujinshi\w|attach_doujinshi(?!_cover\M)|_review|serialization_status|書籍jan|'
                      || 'contents_type_統制語|related_出版社|namae_romaji|著作_title|run_所持|unknown_関連|付与_applied|_effective_|'
                      || '体現形_summary|個人_works|contents_unknown|個別資料_ids|個別資料_statuses|'
                      || '''(tankoubon|bunkoban|kanzenban|aizouban|wideban|copybon|shinsoban|magazine|omnibus|anthology|chapbook|'
@@ -166,12 +166,12 @@ SELECT is_empty(
 -- doujinshi-entry's names (the change, record_doujinshi, attach_doujinshi_cover,
 -- doujinshi_entry…)
 -- are not old identifiers (ADR-010 §3: doujinshi as a loanword). The two
--- function names are exempt exactly: the lookbehinds alone would pass any
--- record_doujinshi* or attach_doujinshi* name (#518).
+-- function names are exempt exactly, on both sides: the lookbehinds alone
+-- would pass any *record_doujinshi* or *attach_doujinshi* name (#518).
 SELECT is_empty(
     $$
         SELECT description FROM pg_description
-        WHERE description ~ ('contents_unknown_巻|edition_type magazine|(?<!catalog/)(?<!record_)(?<!attach_)doujinshi(?!_purchase_list|_entry|-entry)|record_doujinshi\w|attach_doujinshi(?!_cover\M)|contents_type_統制語|'
+        WHERE description ~ ('contents_unknown_巻|edition_type magazine|(?<!catalog/)(?<!record_)(?<!attach_)doujinshi(?!_purchase_list|_entry|-entry)|\w(record|attach)_doujinshi|record_doujinshi\w|attach_doujinshi(?!_cover\M)|contents_type_統制語|'
                              || 'run_所持|付与_applied|体現形_summary|serialization_status')
     $$,
     'No comment names an old identifier'

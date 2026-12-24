@@ -7,7 +7,7 @@
 import { authHeaders, db, leftAfterAuthError, REQUEST_TIMEOUT_MS, timed } from "./auth.js";
 import { refreshSnapshot } from "./cache.js";
 import { coverPath, uploadedAlready } from "./entry.js";
-import { all, get, put, tx } from "./idb.js";
+import { all, get, tx } from "./idb.js";
 import { translateQueuedPurchase } from "./receipt.js";
 
 const MAX_RETRIES = 3; // ADR-007: clients retry SQLSTATE 40001
@@ -594,20 +594,14 @@ export function uploadCover(path, photo) {
   }, COVER_UPLOAD_TIMEOUT_MS);
 }
 
-// Storage's message for a refusal by the bucket's policy (RLS). Its other
-// 403s are a lapsed or bad token, and only the message tells them apart:
-// every one is HTTP 400 with statusCode "403" and code AccessDenied
-// (tests/deploy/fixtures/storage_refused.json, captured live).
-const POLICY_REFUSAL = /row-level security/i;
-
 // What an upload's reply means for the cover: null once the object is there
 // (stored now, or already: the path holds its own digest), else a replay
 // result. Storage answers some refusals with HTTP 400 and the real status in
-// the body's statusCode (as its duplicate), so that one is read first. A 403
-// the policy refused needs attention: signing in again won't change it, and
-// holding the pass would hold every later write (doujinshi-photo-fixes D3).
-// Any other 401 or 403 is auth; 429 and 5xx (or no answer) stop; any other
-// refusal needs attention.
+// the body's statusCode (as its duplicate), so that one is read first: 401
+// and 403 are auth, 429 and 5xx (or no answer) stop, any other refusal needs
+// attention. A 403 is auth even with Storage's row-level security message:
+// the cover bucket's only policy condition is aal2, so signing in again cures
+// it (tests/deploy/fixtures/storage_refused.json; doujinshi-photo-fixes D3).
 export function uploadOutcome({ status, body, error }) {
   if (error) return failure(error, 0);
   if ((status >= 200 && status < 300) || uploadedAlready(status, body)) return null;
@@ -624,9 +618,6 @@ export function uploadOutcome({ status, body, error }) {
     details: null,
     hint: null,
   };
-  if (code === 403 && POLICY_REFUSAL.test(reason.message)) {
-    return { outcome: "attention", status, reason };
-  }
   if (code === 401 || code === 403) return { outcome: "auth", status: code, reason };
   if (code === 429 || code >= 500) return { outcome: "stop", status, reason };
   return { outcome: "attention", status, reason };
@@ -864,6 +855,19 @@ function settle(entry) {
   });
 }
 
+// Puts a write that wasn't sent back in the outbox with `fields`, only if its
+// row is still there: one dismissed meanwhile (a cover, with its entry) stays
+// gone (doujinshi-photo-fixes review I1, #513).
+function requeue(entry, fields) {
+  return tx(["outbox"], "readwrite", (t) => {
+    const outbox = t.objectStore("outbox");
+    const row = outbox.get(entry.op_id);
+    row.onsuccess = () => {
+      if (row.result) outbox.put({ ...entry, ...fields });
+    };
+  });
+}
+
 // Moves a refused write to `attention`. A cart write's saved earlier status
 // goes with it: the copy never went in the cart. A refused add is marked so
 // in the adds list; it is held in `attention` until dismissed.
@@ -978,11 +982,7 @@ async function pass() {
       continue;
     }
     // stop, auth, or 40001 past its retries: keep it, and keep the order.
-    await put("outbox", {
-      ...entry,
-      attempts: entry.attempts + 1,
-      last_error: result.reason.message,
-    });
+    await requeue(entry, { attempts: entry.attempts + 1, last_error: result.reason.message });
     if (result.outcome === "auth") return { sent, ...(await settleAuth(result.status, result.reason)) };
     if (result.outcome === "stop") return { sent, state: "offline" };
     break; // retry: the network answers, so the snapshot still refreshes
@@ -1019,7 +1019,11 @@ async function lockedPass() {
   try {
     return await navigator.locks.request("shop-sync", { signal }, pass);
   } catch (error) {
-    if (signal.aborted && error === signal.reason) return { sent: 0, state: "busy" };
+    // WebKit rejects with the signal's reason; an engine that rejects with a
+    // fresh AbortError or TimeoutError has timed out all the same (#391).
+    const timedOut =
+      error === signal.reason || ["AbortError", "TimeoutError"].includes(error?.name);
+    if (signal.aborted && timedOut) return { sent: 0, state: "busy" };
     throw error;
   }
 }

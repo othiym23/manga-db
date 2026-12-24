@@ -1377,7 +1377,8 @@ def test_shop_credit_line(shop_page):
 
 def _fresh(page) -> None:
     """Reload after the world was made (the fixture's first load predates
-    it), and wait until the refreshed list shows it."""
+    it), and wait until the app view is up again. Callers' expect() calls
+    wait for the refreshed list themselves."""
     page.reload()
     _app_shown(page)
 
@@ -8782,15 +8783,19 @@ def test_manual_sync(stack, world, shop_aal2_context, webkit):
         assert _server_adds(stack, UNTRACKED) == []
         # Another page's pass holds the sync lock: 同期 waits for it to end,
         # then runs, rather than being skipped (#314).
+        # Released whatever happens, or every later pass in the shared
+        # context would wait on it (#391).
         holder = context.new_page()
-        holder.goto(f"{SHOP}manifest.json")  # same origin, without the app
-        holder.evaluate(HOLD_SYNC_LOCK)
-        page.evaluate(RECORD_PULL)
-        _from_menu(page, "#send")
-        page.wait_for_timeout(500)
-        assert posts["n"] == 1  # not sent while the lock is held
-        holder.evaluate("() => window.releaseSyncLock()")
-        holder.close()
+        try:
+            holder.goto(f"{SHOP}manifest.json")  # same origin, without the app
+            holder.evaluate(HOLD_SYNC_LOCK)
+            page.evaluate(RECORD_PULL)
+            _from_menu(page, "#send")
+            page.wait_for_timeout(500)
+            assert posts["n"] == 1  # not sent while the lock is held
+        finally:
+            holder.evaluate("() => window.releaseSyncLock?.()")
+            holder.close()
         adds = _await_server_adds(page, stack, UNTRACKED)
         assert [state for _, state, _ in adds] == ["queued"]
         expect(_unsent_adds(page)).to_have_text("0")

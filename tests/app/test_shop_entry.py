@@ -249,9 +249,9 @@ cover.roomYes = await photo.roomFor(new ArrayBuffer(500));
 cover.roomNo = await photo.roomFor(new ArrayBuffer(501));
 await sync.uploadCover("7/x.jpg", { type: "image/jpeg", bytes: new ArrayBuffer(1) });
 cover.uploadTimeout = globalThis.timedMs;
-// Refused uploads (doujinshi-photo-fixes D3), from the live replies: a
-// policy refusal needs attention; a lapsed or bad token is auth, though all
-// three are 400 with statusCode "403".
+// Refused uploads (doujinshi-photo-fixes D3), from the live replies, all 400
+// with statusCode "403": every one is auth, the row-level security refusal
+// too, since the cover bucket's only policy condition is aal2.
 const refused = JSON.parse(await Bun.file(process.argv[3]).text());
 const verdict = (reply) => {
   const got = sync.uploadOutcome({ status: reply.status, body: JSON.stringify(reply.body) });
@@ -264,8 +264,25 @@ cover.refused = {
   plain401: verdict({ status: 401, body: { message: "Unauthorized" } }),
 };
 
+// #391 item 2: a sync lock wait that times out is "busy", also when the
+// engine rejects with a fresh AbortError rather than the signal's reason.
+const realTimeout = AbortSignal.timeout;
+AbortSignal.timeout = () => AbortSignal.abort(new DOMException("timed out", "TimeoutError"));
+Object.defineProperty(globalThis.navigator, "locks", { configurable: true,
+  value: { request: async (_name, options) => {
+    if (options.signal?.aborted) throw new DOMException("aborted", "AbortError");
+  } } });
+let lockWait;
+try {
+  lockWait = await sync.syncNow();
+} catch (error) {
+  lockWait = `threw ${error.name}`;
+}
+AbortSignal.timeout = realTimeout;
+delete globalThis.navigator.locks;
+
 console.log(JSON.stringify({ dates, readings, duplicates, payloads, local, fields, undoable,
-  reapplied, replies, cover }));
+  reapplied, replies, cover, lockWait }));
 """
 
 
@@ -540,9 +557,14 @@ def test_cover_photo_rules(answers):
         "roomNo": False,
         "uploadTimeout": 60000,
         "refused": {
-            "policy": ["attention", "403"],
+            "policy": ["auth", "403"],
             "expired": ["auth", "403"],
             "badSignature": ["auth", "403"],
             "plain401": ["auth", "401"],
         },
     }
+
+
+def test_lock_wait_timeout_is_busy(answers):
+    # #391 item 2 (sync.js lockedPass).
+    assert answers["lockWait"] == {"sent": 0, "state": "busy", "left": 0}
