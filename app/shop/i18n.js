@@ -202,6 +202,10 @@ export const LABELS = {
     price: "価格",
     linesSum: "明細の合計",
     unpriced: "未入力",
+    // A line or a purchase row with no amount: the label says which, so it
+    // doesn't read as the book not being entered.
+    noPrice: "価格未入力",
+    noTotal: "合計未入力",
     receiptTotal: "レシートの合計",
     taxIncluded: "うち消費税",
     removeFromCart: "カゴから外す",
@@ -566,6 +570,8 @@ export const LABELS = {
     price: "Price",
     linesSum: "Sum of lines",
     unpriced: "not entered",
+    noPrice: "No price",
+    noTotal: "No total",
     receiptTotal: "Receipt total",
     taxIncluded: "Of which tax",
     removeFromCart: "Remove from cart",

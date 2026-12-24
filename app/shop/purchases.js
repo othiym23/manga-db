@@ -70,7 +70,7 @@ async function lineParts(item, line) {
     name = item.meta?.titles?.[id] || (row ? labelOf(row) : `#${id}`);
     volume = item.meta?.volumes?.[id] ?? row?.["巻次"] ?? null;
   }
-  const price = line.price == null ? t("unpriced") : formatMoney(line.price, currency);
+  const price = line.price == null ? t("noPrice") : formatMoney(line.price, currency);
   const off = (line.discounts ?? []).map(
     (d) => ` ${t("discount")} −${formatMoney(d.amount, currency)}`,
   );
@@ -195,7 +195,7 @@ async function summaryNode(row, stores) {
     element(
       "span",
       "total",
-      row.total == null ? t("unpriced") : money(row.total, row.currency),
+      row.total == null ? t("noTotal") : money(row.total, row.currency),
     ),
   );
   summary.append(first);
@@ -251,7 +251,7 @@ function lineNode(line, currency) {
   if (line["出版社"]) li.append(element("p", "publisher", line["出版社"]));
   const price = element("p", "amounts");
   price.append(
-    element("span", "price", line.price == null ? t("unpriced") : money(line.price, currency)),
+    element("span", "price", line.price == null ? t("noPrice") : money(line.price, currency)),
   );
   if (Number(line.discount) > 0) {
     price.append(
