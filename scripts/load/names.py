@@ -28,7 +28,8 @@ from dataclasses import dataclass
 
 SEP = ", "
 SEVERAL = re.compile("[/／]")
-ROMAJI = re.compile(r"^([A-Z][A-Z'\-]+) +(\S.*)$")
+# The surname in capitals, macron and circumflex vowels included (ŌTSUKI).
+ROMAJI = re.compile(r"^([A-ZĀĒĪŌŪÂÊÎÔÛ][A-ZĀĒĪŌŪÂÊÎÔÛ'\-]+) +(\S.*)$")
 
 
 def _ranges(*pairs: tuple[int, int]) -> str:
@@ -70,7 +71,16 @@ HISTORICAL = [
 # (SATOU) is not dropped. A separate ア or イ is not a long vowel (ヤザワ|アイ),
 # so aa and ii fold only where ー wrote them (アヤーネロ ~ AYANERO): ー is
 # removed before romanizing.
-SPELLING_FOLDS = [("oh", "o"), ("wi", "i"), ("we", "e"), ("wo", "o")]
+# du/di: ヅ and ヂ as some romanize them (IDUMIYA for イヅミヤ); the ヨミ is
+# normalized to ズ and ジ, which Hepburn writes zu and ji.
+SPELLING_FOLDS = [
+    ("oh", "o"),
+    ("wi", "i"),
+    ("we", "e"),
+    ("wo", "o"),
+    ("du", "zu"),
+    ("di", "ji"),
+]
 LONG_VOWEL_FOLDS = [("ou", "o"), ("oo", "o"), ("uu", "u"), ("ei", "e")]
 NO_START = "ー・"  # never the first character after a split
 
