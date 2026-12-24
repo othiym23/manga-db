@@ -88,6 +88,12 @@ def test_strip_date():
     assert authority.strip_date("吉田, 桃子, 1982-") == ("吉田, 桃子", "1982-")
     assert authority.strip_date("吉田, 桃子, 1982-2020") == ("吉田, 桃子", "1982-2020")
     assert authority.strip_date("山田, J太") == ("山田, J太", None)
+    # Issue #169: other date forms
+    for date in ("-1920", "1982.5-", "1982.5.3-2020.1.2", "1850?-1920?"):
+        assert authority.strip_date(f"吉田, 桃子, {date}") == ("吉田, 桃子", date)
+    # not a date qualifier: left in the name
+    for name in ("吉田, 1982", "吉田, 桃子, 19820", "吉田, 桃子, ca. 1850-", "X, 12-"):
+        assert authority.strip_date(name) == (name, None)
 
 
 # --- decide (pure) -----------------------------------------------------------

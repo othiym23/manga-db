@@ -54,7 +54,13 @@ _NS = {
 }
 _ABOUT = "{" + _NS["rdf"] + "}about"
 _AUTH = re.compile(r"^http://id\.ndl\.go\.jp/auth/entity/([0-9]+)$")
-_DATE = re.compile(r", (\d{4}-(?:\d{4})?)$")
+# NDL's trailing date qualifier: a year, or a year with month and day
+# ("1982.5", "1982.5.3"), each marked uncertain by a trailing "?", before and
+# after a hyphen with at least one side present: "1982-", "1982-2020",
+# "-1920" (death only), "1982.5.3-". Forms not seen in NDL data ("ca.", "fl.",
+# a year with no hyphen) are left in the name (issue #169).
+_DATE_PART = r"\d{4}(?:\.\d{1,2}){0,2}\??"
+_DATE = re.compile(rf", ((?:{_DATE_PART}-(?:{_DATE_PART})?)|(?:-{_DATE_PART}))$")
 _VALID_ID = re.compile(r"^[0-9]{8,9}$")  # 個人_典拠ID_check
 PERSON = "個人"
 
@@ -90,7 +96,8 @@ def parse(xml: bytes) -> list[list[Agent]]:
 
 
 def strip_date(text: str) -> tuple[str, str | None]:
-    """Split a trailing date qualifier (", 1982-", ", 1982-2020") from a name."""
+    """Split a trailing date qualifier (", 1982-", ", 1982-2020", ", -1920",
+    ", 1982.5.3-") from a name."""
     found = _DATE.search(text)
     return (text[: found.start()], found.group(1)) if found else (text, None)
 
