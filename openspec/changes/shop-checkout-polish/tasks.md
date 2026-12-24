@@ -55,7 +55,7 @@ No migration, no NDL request.
 - [x] 2.4 **The purchase list (D7).** `shop.css` status colour and detail
       border; `purchases.js` the trail; remove the unused `atRecording` and
       `nowStatus` keys. `test_purchase_list` passes.
-- [ ] 2.5 `mise run shop:version` (done). Post the new and changed labels to
+- [x] 2.5 `mise run shop:version` (done). Post the new and changed labels to
       #423 (the dispatching session, from the report: no GitHub request from an
       implementer).
 
