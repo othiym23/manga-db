@@ -249,6 +249,8 @@ IGNORED: dict[str, dict[str, str]] = {
     },
     "号": {"# of pages": KEPT},
     "購入": {"cover (from volumes)": COMPUTED},
+    # A lookup of the linked サークル's ヨミ, which the サークル step loads.
+    "同人誌": {"ヨミ (from サークル)": COMPUTED},
 }
 
 
