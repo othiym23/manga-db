@@ -18,6 +18,8 @@ dir=$(printf '%s' "$unquoted" | sed -nE 's/^[[:space:]]*cd[[:space:]]+([^;&|[:sp
 dir=${dir/#\~/$HOME}
 [ -d "$dir" ] || exit 0
 grep -qE '^\[tasks\.check\]|^\[tasks\."check"\]' "$dir/mise.toml" 2>/dev/null || exit 0
+# Without mise (a cloud session, say) the check can't run; let CI catch it.
+command -v mise >/dev/null 2>&1 || exit 0
 
 log=$(mktemp -t check-before-push)
 if (cd "$dir" && mise run check) >"$log" 2>&1; then
