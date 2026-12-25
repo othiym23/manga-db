@@ -408,10 +408,15 @@ export function setDoujinshiImages({ covers, photos, adult }) {
 // 2026-12-24).
 const revealed = new Set();
 
-// Blurs every revealed cover again at the next draw: the owner moved away
-// from where they were shown (another view, or another preset).
+// Blurs every revealed cover again: the owner moved away from where they
+// were shown (another view, or another preset). The covers already drawn are
+// blurred in place too, since a view shown again is not redrawn (Gate 4
+// recheck, 2026-12-24).
 export function forgetReveals() {
   revealed.clear();
+  for (const button of document.querySelectorAll('button.cover-blur[aria-pressed="true"]')) {
+    button.setAttribute("aria-pressed", "false");
+  }
 }
 
 // A row's cover, mark and blur (D2), as {cover, mark, adult, doujinshiId}.

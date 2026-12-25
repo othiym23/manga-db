@@ -10378,11 +10378,17 @@ def _covers_shown(page, doujinshi, covers, no_cover: int) -> None:
         "aria-pressed", "false"
     )
     assert _blurred(page, match)
+    # Back on the list, still on 即売会 and not redrawn: blurred there too
+    # (Gate 4 recheck: the card drawn clear stayed clear).
+    _from_menu(page, '[data-menu="list"]')
+    expect(blur).to_have_attribute("aria-pressed", "false")
+    assert _blurred(page, adult)
     # Shown clear in 検索, then blurred again back on the list.
+    _open_search(page)
+    page.fill("#search-input", DOUJINSHI_PENDING)
     match.locator("button.cover-blur").click()
     expect(match.locator("button.cover-blur")).to_have_attribute("aria-pressed", "true")
     _from_menu(page, '[data-menu="list"]')
-    _preset(page, "market")
     expect(blur).to_have_attribute("aria-pressed", "false")
     assert _blurred(page, adult)
     # Blurred again under another preset: clear on 即売会, then 古本屋 and back.
