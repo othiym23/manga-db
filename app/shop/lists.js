@@ -403,8 +403,16 @@ export function setDoujinshiImages({ covers, photos, adult }) {
 }
 
 // The 同人誌 whose adult cover a tap has shown clear (D5): kept in memory
-// only, so the page's next load, when the app is reopened, blurs them again.
+// only, so the page's next load, when the app is reopened, blurs them again;
+// forgotten too when the view or the preset changes (owner, Gate 4,
+// 2026-12-24).
 const revealed = new Set();
+
+// Blurs every revealed cover again at the next draw: the owner moved away
+// from where they were shown (another view, or another preset).
+export function forgetReveals() {
+  revealed.clear();
+}
 
 // A row's cover, mark and blur (D2), as {cover, mark, adult, doujinshiId}.
 // kind "copy" (a shop_copy row) and "owned" (an isbn_holding row): the stored
