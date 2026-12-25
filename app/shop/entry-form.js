@@ -11,6 +11,7 @@
 // adult, and queued with the entry (kind `doujinshi_cover`).
 import { snapshot } from "./cache.js";
 import {
+  byRatingOrder,
   dateChoice,
   defaultStatus,
   entryPayload,
@@ -294,9 +295,7 @@ function drawDate() {
 }
 
 function drawRating() {
-  const ratings = [...data.ratings].sort(
-    (a, b) => a.jpro_code.localeCompare(b.jpro_code) || a.name.localeCompare(b.name),
-  );
+  const ratings = [...data.ratings].sort(byRatingOrder);
   $("#entry-rating .buttons").replaceChildren(
     ...ratings.map((r) =>
       el("button", {

@@ -2244,6 +2244,769 @@ def test_cart_add(stack, world, shop_signed_in):
     expect(_pending(page)).to_have_text("0")
 
 
+# The card editor (shop-card-edit plan Task 2) ------------------------------
+
+# Each element in the editor sheet that is wider than its box (scrollWidth
+# past clientWidth), as "tag.class: scroll > client": none should be.
+SHEET_OVERFLOW = """() => [...document.querySelectorAll("#edit-sheet, #edit-sheet *")]
+  .filter((el) => el.getClientRects().length > 0 && el.scrollWidth > el.clientWidth)
+  .map((el) => `${el.tagName}.${el.className}: ${el.scrollWidth} > ${el.clientWidth}`)"""
+
+# A greyed status row's text colour and the background it is painted on
+# (its own, else the nearest ancestor's that isn't transparent).
+OFF_ROW_PAINT = """() => {
+  const row = document.querySelector("#edit-sheet .row.off");
+  const clear = ["rgba(0, 0, 0, 0)", "transparent"];
+  let el = row;
+  while (el && clear.includes(getComputedStyle(el).backgroundColor)) el = el.parentElement;
+  return { color: getComputedStyle(row).color,
+           background: el ? getComputedStyle(el).backgroundColor : null };
+}"""
+
+# The editor's first shown line, below its header: the full title.
+FIRST_LINE = """() => [...document.querySelector("#edit-sheet .scroll").children]
+  .find((el) => el.getClientRects().length > 0)
+  ?.contains(document.getElementById("edit-sheet-title"))"""
+
+
+def _sheet(page):
+    return page.locator("#edit-sheet")
+
+
+def _status_row(page, status: str):
+    return page.locator(f'#edit-sheet input[name="status"][value="{status}"]')
+
+
+def test_card_editor_opens_and_sets_status(stack, world, doujinshi, shop_signed_in):
+    """Scenarios (client/shopping-pwa: A tap on a card opens its editor) A
+    tap opens the editor; Closed without a change; The cover still opens
+    full size; The cart button keeps its action; (The editor changes a
+    copy's status) Queued to want; Changed offline; Out of print is for
+    books. Also #457: a click that lands on another copy than its press
+    began on opens nothing; and (Gate 3) the header reads 「編集」, the full
+    title is the body's first line, no line overflows at 320 px in English,
+    and a greyed row is legible in dark mode."""
+    page = shop_signed_in
+    context = page.context
+    _fresh(page)
+    a1 = world["a1"]
+    sheet = _sheet(page)
+    # A tap on the title opens the editor, showing 買いたい checked.
+    _card(page, a1).locator(".title").click()
+    expect(sheet).to_be_visible()
+    expect(sheet.locator(".head h2")).to_have_text("編集")
+    expect(page.locator("#edit-sheet-title")).to_have_text(f"{TITLE}A 1")
+    assert page.evaluate(FIRST_LINE), "the title isn't the sheet's first line"
+    expect(_status_row(page, "want")).to_be_checked()
+    expect(sheet.locator("button.save")).to_be_disabled()
+    sheet.locator("button.cancel").click()
+    expect(sheet).to_be_hidden()
+    expect(_pending(page)).to_have_text("0")
+    # A copy in the cart, at 320 px in English: the greyed row and its reason
+    # fit; in dark mode its text stands out from its background.
+    page.set_viewport_size({"width": 320, "height": 640})
+    _from_menu(page, '[data-lang="en"]')
+    try:
+        _card(page, world["c"]["in cart"]).locator(".title").click()
+        expect(sheet).to_be_visible()
+        off = sheet.locator(".row.off")
+        expect(off).to_contain_text("In cart")
+        expect(off).to_contain_text("Take it out of the cart to change this")
+        expect(sheet.locator('input[name="status"]')).to_have_count(0)
+        assert page.evaluate(SHEET_OVERFLOW) == []
+        page.emulate_media(color_scheme="dark")
+        paint = page.evaluate(OFF_ROW_PAINT)
+        assert paint["color"] != paint["background"], paint
+        page.emulate_media(color_scheme="no-preference")
+        page.keyboard.press("Escape")
+        expect(sheet).to_be_hidden()
+    finally:
+        page.set_viewport_size(SHOP_VIEWPORT)
+        _from_menu(page, '[data-lang="ja"]')
+    # The cover opens full size, not the editor.
+    _card(page, a1).locator("img.cover").click()
+    expect(page.locator("#full")).to_be_visible()
+    expect(sheet).to_be_hidden()
+    page.locator("#full").click()
+    expect(page.locator("#full")).to_be_hidden()
+    # The cart button keeps its action, and opens nothing.
+    _cart_button(page, a1).click()
+    _await_status(page, stack, a1, "in cart")
+    expect(sheet).to_be_hidden()
+    _cart_button(page, a1).click()
+    _await_status(page, stack, a1, "want")
+    expect(sheet).to_be_hidden()
+    # Queued to want, on 古本屋.
+    queued = world["c"]["queued"]
+    _preset(page, "used")
+    _card(page, queued).locator(".title").click()
+    expect(_status_row(page, "queued")).to_be_checked()
+    _status_row(page, "want").check()
+    sheet.locator("button.save").click()
+    expect(sheet).to_be_hidden()
+    _await_status(page, stack, queued, "want")
+    # Changed offline: queued, then sent once the network returns.
+    _preset(page, "want")
+    _sync_idle(page)
+    context.set_offline(True)
+    try:
+        _card(page, a1).locator(".title").click()
+        _status_row(page, "queued").check()
+        sheet.locator("button.save").click()
+        expect(sheet).to_be_hidden()
+        expect(_pending(page)).to_have_text("1")
+    finally:
+        context.set_offline(False)
+    _from_menu(page, "#send")
+    _await_status(page, stack, a1, "queued")
+    expect(_pending(page)).to_have_text("0")
+    # A 同人誌's editor offers no 長期品切れ.
+    _preset(page, "market")
+    _card(page, doujinshi["want"]).locator(".title").click()
+    expect(_status_row(page, "want")).to_be_checked()
+    expect(_status_row(page, "out of print")).to_have_count(0)
+    sheet.locator("button.cancel").click()
+    expect(sheet).to_be_hidden()
+    # #457: a press on one card, the list redrawn, then a click on another
+    # copy's card opens nothing.
+    _preset(page, "want")
+    a2 = world["a2"]
+    expect(_card(page, a2)).to_be_visible()
+    _sync_idle(page)
+    _card(page, world["b2"]).locator(".title").dispatch_event("pointerdown")
+    page.locator("#list").dispatch_event("pointerup")
+    page.evaluate(WATCH_REDRAW)
+    # A sync pass redraws the list with no click of its own.
+    page.evaluate("() => window.dispatchEvent(new Event('online'))")
+    page.wait_for_function("() => window.__redrawn")
+    _card(page, a2).locator(".title").dispatch_event("click")
+    page.wait_for_timeout(500)
+    expect(sheet).to_be_hidden()
+
+
+def test_card_editor_conflict(stack, world, shop_signed_in):
+    """Scenario (client/shopping-pwa: The editor changes a copy's status)
+    Changed elsewhere: the copy, bought elsewhere after its editor opened,
+    stays `purchased`, and the write is listed in 要確認."""
+    page = shop_signed_in
+    _fresh(page)
+    a1 = world["a1"]
+    sheet = _sheet(page)
+    _sync_idle(page)
+    _card(page, a1).locator(".title").click()
+    expect(_status_row(page, "want")).to_be_checked()
+    with psycopg.connect(stack["dsn"]) as conn:
+        conn.execute("UPDATE 個別資料 SET status = 'purchased' WHERE id = %s", (a1,))
+    _status_row(page, "queued").check()
+    sheet.locator("button.save").click()
+    expect(sheet).to_be_hidden()
+    item = page.locator("#attention li", has_text=f"{TITLE}A")
+    expect(item).to_contain_text("買いたい → 購入保留中")
+    expect(item).to_contain_text("購入済み")
+    assert _status(stack, a1) == "purchased"
+    expect(_pending(page)).to_have_text("0")
+
+
+def test_card_editor_cart(stack, world, shop_signed_in):
+    """Scenarios (client/shopping-pwa: Some statuses are shown but not changed
+    in the editor) In the cart; Out of the cart from the editor. Also a
+    touch-scroll's press, cancelled, doesn't swallow the next press-less
+    click (VoiceOver) on another card."""
+    page = shop_signed_in
+    _fresh(page)
+    queued = world["c"]["queued"]
+    sheet = _sheet(page)
+    _preset(page, "used")
+    _cart_button(page, queued).click()
+    _await_status(page, stack, queued, "in cart")
+    _sync_idle(page)
+    # A press on another card that the browser cancels (a scroll), then a
+    # click with no press: it opens the clicked card's editor.
+    _card(page, world["c"]["research"]).locator(".title").dispatch_event("pointerdown")
+    page.locator("#list").dispatch_event("pointercancel")
+    _card(page, queued).locator(".title").dispatch_event("click")
+    expect(sheet).to_be_visible()
+    off = sheet.locator(".row.off")
+    expect(off).to_contain_text("カゴの中")
+    expect(off).to_contain_text("カゴから出してから変更できます")
+    expect(sheet.locator('input[name="status"]:enabled')).to_have_count(0)
+    # メモ isn't shut by the cart.
+    expect(sheet.locator("fieldset.note")).to_be_visible()
+    expect(page.locator("#edit-note")).to_be_editable()
+    out = sheet.get_by_role("button", name="カゴから出す", exact=True)
+    out.click()
+    _await_status(page, stack, queued, "queued")
+    expect(sheet).to_be_visible()
+    expect(_status_row(page, "queued")).to_be_checked()
+    expect(sheet.locator('input[name="status"]')).to_have_count(4)
+    expect(sheet.locator('input[name="status"]:disabled')).to_have_count(0)
+    expect(sheet.locator(".row.off")).to_have_count(0)
+    expect(out).to_have_count(0)
+    expect(sheet.locator("button.save")).to_be_disabled()
+    sheet.locator("button.cancel").click()
+    expect(sheet).to_be_hidden()
+    expect(_cart_button(page, queued)).to_have_attribute("aria-pressed", "false")
+
+
+NOTE = "初版帯付きを探す"
+
+# The sheet against the visual viewport (once the page is resized, the
+# on-screen keyboard's stand-in): its height, its bottom edge and 保存's
+# edges, and whether the sheet is no taller than the viewport, its bottom
+# not below the viewport's (behind the keyboard), with 保存 inside it.
+SHEET_FIT = """() => {
+  const viewport = window.visualViewport;
+  const top = viewport.offsetTop;
+  const bottom = top + viewport.height;
+  const sheet = document.getElementById("edit-sheet").getBoundingClientRect();
+  const save = document.querySelector("#edit-sheet button.save").getBoundingClientRect();
+  return {
+    viewport: viewport.height,
+    viewportBottom: bottom,
+    sheet: sheet.height,
+    sheetBottom: sheet.bottom,
+    saveTop: save.top,
+    saveBottom: save.bottom,
+    fits: sheet.height <= viewport.height + 0.5 && sheet.bottom <= bottom + 0.5
+      && save.top >= top - 0.5 && save.bottom <= bottom + 0.5,
+  };
+}"""
+
+
+# iOS's on-screen keyboard, as the page sees it: the visual viewport 500 px
+# tall, `top` px down the layout viewport (iOS pans it to keep the focused
+# field in view), announced by its `resize`; and gone.
+KEYBOARD_UP = """(top) => {
+  const viewport = window.visualViewport;
+  Object.defineProperty(viewport, "height", { configurable: true, get: () => 500 });
+  Object.defineProperty(viewport, "offsetTop", { configurable: true, get: () => top });
+  viewport.dispatchEvent(new Event("resize"));
+}"""
+KEYBOARD_DOWN = """() => {
+  const viewport = window.visualViewport;
+  delete viewport.height;
+  delete viewport.offsetTop;
+  viewport.dispatchEvent(new Event("resize"));
+}"""
+
+
+def _sheet_fits(page) -> None:
+    """The sheet is no taller than the visual viewport, and 保存 is inside
+    it; on a timeout the assertion says what the sheet measured."""
+    try:
+        page.wait_for_function(f"() => ({SHEET_FIT})().fits", timeout=5000)
+    except PlaywrightTimeoutError:
+        pass
+    fit = page.evaluate(SHEET_FIT)
+    assert fit["fits"], fit
+
+
+def _notes(stack, copy_id: int) -> str | None:
+    with psycopg.connect(stack["dsn"]) as conn:
+        row = conn.execute(
+            "SELECT notes FROM 個別資料 WHERE id = %s", (copy_id,)
+        ).fetchone()
+    return row[0]
+
+
+def _await_notes(
+    page, stack, copy_id: int, notes: str | None, timeout: float = 15
+) -> None:
+    """Polls the database until the copy's メモ is `notes`, through the page
+    (as _await_status)."""
+    deadline = time.monotonic() + timeout
+    while (got := _notes(stack, copy_id)) != notes:
+        assert time.monotonic() < deadline, (copy_id, got, notes, _device_queues(page))
+        page.wait_for_timeout(200)
+
+
+def test_card_editor_note(stack, world, shop_signed_in):
+    """Scenarios (client/shopping-pwa: The editor changes a copy's メモ) A note
+    is added; A note is cleared; A note changed elsewhere. Also (Gate 3 fix 3,
+    Review Focus 5) with メモ focused and the viewport shrunk as the keyboard
+    shrinks it, the sheet is no taller than the visual viewport, and 保存 is
+    inside it."""
+    page = shop_signed_in
+    context = page.context
+    _fresh(page)
+    a1 = world["a1"]
+    sheet = _sheet(page)
+    note = page.locator("#edit-note")
+    card = _card(page, a1)
+    # A note is added: on the server, and on the card in muted text.
+    card.locator(".title").click()
+    expect(note).to_be_editable()
+    expect(note).to_have_value("")
+    note.fill(NOTE)
+    sheet.locator("button.save").click()
+    expect(sheet).to_be_hidden()
+    expect(card.locator(".note")).to_have_text(NOTE)
+    _await_notes(page, stack, a1, NOTE)
+    # Read once the card's redraw after the pass is over: a detached card
+    # reports no colour, so the muted colour is retried and the note's
+    # compared with expect's retries.
+    muted = ""
+    for _ in range(50):
+        muted = card.locator(".isbn").evaluate("(el) => getComputedStyle(el).color")
+        if muted:
+            break
+        page.wait_for_timeout(100)
+    expect(card.locator(".note")).to_have_css("color", muted)
+    # A note is cleared: NULL on the server, and no note on the card.
+    card.locator(".title").click()
+    expect(note).to_have_value(NOTE)
+    note.fill("")
+    sheet.locator("button.save").click()
+    expect(sheet).to_be_hidden()
+    _await_notes(page, stack, a1, None)
+    expect(card.locator(".note")).to_have_count(0)
+    # A note changed elsewhere: written offline and changed on the server
+    # before it is sent. The server's is kept, and the write is in 要確認.
+    _sync_idle(page)
+    context.set_offline(True)
+    try:
+        card.locator(".title").click()
+        expect(note).to_have_value("")
+        note.fill("A")
+        sheet.locator("button.save").click()
+        expect(sheet).to_be_hidden()
+        expect(_pending(page)).to_have_text("1")
+        expect(card.locator(".note")).to_have_text("A")
+        with psycopg.connect(stack["dsn"]) as conn:
+            conn.execute("UPDATE 個別資料 SET notes = 'B' WHERE id = %s", (a1,))
+    finally:
+        context.set_offline(False)
+    _from_menu(page, "#send")
+    item = page.locator("#attention li", has_text=f"{TITLE}A")
+    expect(item).to_contain_text("メモ：— → A")
+    expect(item).to_contain_text("B")
+    expect(_pending(page)).to_have_text("0")
+    assert _notes(stack, a1) == "B"
+    # The keyboard: メモ focused on a phone. As iOS's keyboard does, the
+    # visual viewport shrinks to 500 px while the layout viewport (and `vh`)
+    # stays 844 px, at its top and then panned 100 px down; then the page
+    # itself is resized to 500 px.
+    page.set_viewport_size({"width": 390, "height": 844})
+    try:
+        card.locator(".title").click()
+        expect(sheet).to_be_visible()
+        note.focus()
+        page.evaluate(KEYBOARD_UP, 0)
+        _sheet_fits(page)
+        page.evaluate(KEYBOARD_UP, 100)
+        _sheet_fits(page)
+        page.evaluate(KEYBOARD_DOWN)
+        page.set_viewport_size({"width": 390, "height": 500})
+        _sheet_fits(page)
+        expect(note).to_be_focused()
+        page.keyboard.press("Escape")
+        expect(sheet).to_be_hidden()
+    finally:
+        page.set_viewport_size(SHOP_VIEWPORT)
+
+
+# Marks a copy's 体現形 as loaded from Airtable (ingest's ledger has a source
+# for it), so decide_candidate refuses it as not a discovery candidate: a
+# shop-world copy set to pending is otherwise accepted as one.
+LOADED_SOURCE = "recShopEditTest01"
+
+
+def _mark_loaded(conn, copy_id: int) -> None:
+    (manifestation,) = conn.execute(
+        "SELECT 体現形_id FROM 個別資料 WHERE id = %s", (copy_id,)
+    ).fetchone()
+    key = json.dumps({"id": manifestation})
+    conn.execute(
+        "INSERT INTO ingest.load_target (target_table, target_key, from_source, written) "
+        "VALUES ('体現形', %s::jsonb, '{}', '{}')",
+        (key,),
+    )
+    conn.execute(
+        "INSERT INTO ingest.load_source "
+        "(source_table, source_record, target_table, target_key) "
+        "VALUES ('資料', %s, '体現形', %s::jsonb)",
+        (LOADED_SOURCE, key),
+    )
+
+
+def _unmark_loaded(stack) -> None:
+    with psycopg.connect(stack["dsn"]) as conn:
+        keys = conn.execute(
+            "DELETE FROM ingest.load_source WHERE source_record = %s RETURNING target_key",
+            (LOADED_SOURCE,),
+        ).fetchall()
+        for (key,) in keys:
+            conn.execute(
+                "DELETE FROM ingest.load_target WHERE target_table = '体現形' "
+                "AND target_key = %s::jsonb",
+                (json.dumps(key),),
+            )
+
+
+def _rating(stack, book_id: int) -> tuple[str, bool]:
+    """A 同人誌's 成人指定, and whether it is still marked unchecked."""
+    with psycopg.connect(stack["dsn"]) as conn:
+        return conn.execute(
+            "SELECT d.成人指定, EXISTS (SELECT 1 FROM 同人誌_成人指定_未確認 m "
+            "WHERE m.同人誌_id = d.id) FROM 同人誌 d WHERE d.id = %s",
+            (book_id,),
+        ).fetchone()
+
+
+def _await_rating(
+    page, stack, book_id: int, expected: tuple[str, bool], timeout: float = 15
+) -> None:
+    """Polls the database until the 同人誌's (成人指定, unchecked) is
+    `expected`, through the page (as _await_status)."""
+    deadline = time.monotonic() + timeout
+    while (got := _rating(stack, book_id)) != expected:
+        assert time.monotonic() < deadline, (
+            book_id,
+            got,
+            expected,
+            _device_queues(page),
+        )
+        page.wait_for_timeout(200)
+
+
+def test_card_editor_rating(stack, world, doujinshi, shop_signed_in):
+    """Scenario (client/shopping-pwa: The editor changes a 同人誌's 成人指定)
+    Marked adult: an unchecked All ages 同人誌 set to R-18 is 成人向け（性）
+    on the server and no longer unchecked, and its market card's cover is
+    blurred without a reload. Also Gate 2's confirm rule: an unchecked
+    成人指定 shows 「未確認」 and 保存 (reading 「確認」, Gate 3) is enabled
+    with no change; saved unchanged, it is no longer unchecked."""
+    page = shop_signed_in
+    _doujinshi_covers(stack, doujinshi)  # want: All ages; pending: R-18
+    want, pending = doujinshi["want"], doujinshi["pending"]
+    with psycopg.connect(stack["dsn"]) as conn:
+        for book in (doujinshi["want_book"], doujinshi["pending_book"]):
+            conn.execute(
+                "INSERT INTO 同人誌_成人指定_未確認 (同人誌_id) VALUES (%s)", (book,)
+            )
+    _fresh(page)
+    _preset(page, "market")
+    sheet = _sheet(page)
+    rating = sheet.locator("fieldset.rating")
+    save = sheet.locator("button.save")
+    card = _card(page, want)
+    expect(card.locator("img.cover")).to_be_visible()
+    assert not _blurred(page, card)
+    # Unchecked: 「未確認」, the four ratings by their labels, All ages chosen,
+    # and 保存 enabled as 「確認」 with nothing changed.
+    card.locator(".title").click()
+    expect(sheet).to_be_visible()
+    expect(rating).to_be_visible()
+    expect(rating.locator(".tag")).to_have_text("未確認")
+    buttons = rating.locator(".ratings button")
+    r18 = rating.locator(f'button[data-rating="{R18}"]')
+    all_ages = rating.locator('button[data-rating="指定なし"]')
+    expect(buttons).to_have_text(["All ages", "R-15", "R-18", "R-18G"])
+    expect(all_ages).to_have_attribute("aria-pressed", "true")
+    expect(save).to_be_enabled()
+    expect(save).to_have_text("確認")
+    thumb = sheet.locator(".who img.cover")
+    expect(thumb).not_to_have_class(re.compile(r"\bblurred\b"))
+    # Marked adult: R-18 chosen, 保存 reads 保存, and the cover blurs at once,
+    # the sheet's thumbnail as soon as it is chosen.
+    r18.click()
+    expect(r18).to_have_attribute("aria-pressed", "true")
+    expect(all_ages).to_have_attribute("aria-pressed", "false")
+    expect(save).to_have_text("保存")
+    expect(thumb).to_have_class(re.compile(r"\bblurred\b"))
+    save.click()
+    expect(sheet).to_be_hidden()
+    expect(
+        card.locator('button.cover-blur[aria-pressed="false"] img.cover')
+    ).to_be_visible()
+    assert _blurred(page, card)
+    _await_rating(page, stack, doujinshi["want_book"], (R18, False))
+    # Reopened: checked now, so no 「未確認」 and nothing to save; R-18 chosen.
+    card.locator(".title").click()
+    expect(sheet).to_be_visible()
+    expect(rating.locator(".tag")).to_be_hidden()
+    expect(r18).to_have_attribute("aria-pressed", "true")
+    expect(save).to_be_disabled()
+    expect(save).to_have_text("保存")
+    sheet.locator("button.cancel").click()
+    expect(sheet).to_be_hidden()
+    # A second unchecked 同人誌 (R-18), confirmed with no change: no longer
+    # unchecked, 成人指定 unchanged.
+    _card(page, pending).locator(".title").click()
+    expect(sheet).to_be_visible()
+    expect(rating.locator(".tag")).to_be_visible()
+    expect(r18).to_have_attribute("aria-pressed", "true")
+    expect(save).to_have_text("確認")
+    save.click()
+    expect(sheet).to_be_hidden()
+    _await_rating(page, stack, doujinshi["pending_book"], (R18, False))
+    expect(_pending(page)).to_have_text("0")
+    # A reveal (D8, #539): a cover tapped clear stays clear in its sheet,
+    # opened over the list (no view change), even with R-18 chosen there.
+    blur = card.locator("button.cover-blur")
+    blur.click()
+    expect(blur).to_have_attribute("aria-pressed", "true")
+    card.locator(".title").click()
+    expect(sheet).to_be_visible()
+    all_ages.click()
+    r18.click()
+    expect(r18).to_have_attribute("aria-pressed", "true")
+    expect(thumb).not_to_have_class(re.compile(r"\bblurred\b"))
+    sheet.locator("button.cancel").click()
+    expect(sheet).to_be_hidden()
+
+
+def test_card_editor_pending(stack, world, no_candidates, shop_signed_in):
+    """Scenarios (client/shopping-pwa: A discovered pending copy's status is a
+    新刊 decision) Decided from a scan result; A loaded pending copy. The
+    loaded copy reaches decide_candidate's real refusal, and the replay falls
+    back to the status write. Also: focus returns to 検索's results when the
+    opener's card has gone from them."""
+    page = shop_signed_in
+    sheet = _sheet(page)
+    isbn = _isbn13("978400000092")
+    found = add_candidate(stack, "92", isbn)
+    loaded = world["e"]
+    refusals = []
+
+    def note_refusal(response):
+        if "/rpc/decide_candidate" in response.url and response.status >= 400:
+            refusals.append(response.text())
+
+    page.on("response", note_refusal)
+    try:
+        with psycopg.connect(stack["dsn"]) as conn:
+            conn.execute(
+                "UPDATE 個別資料 SET status = 'pending' WHERE id = %s", (loaded,)
+            )
+            _mark_loaded(conn, loaded)
+        _fresh(page)
+        # A discovered candidate, from its scan result: 「未定（新刊）」 above
+        # three rows, none checked.
+        _open_scan(page)
+        _type_isbn(page, isbn)
+        result = page.locator("#scan-result")
+        expect(result).to_have_attribute("data-status", "pending")
+        result.locator(f'article.card[data-copy-id="{found}"] .title').click()
+        expect(sheet).to_be_visible()
+        lead = sheet.locator("fieldset.status .lead")
+        expect(lead).to_have_text("未定（新刊）")
+        expect(sheet.locator('input[name="status"]')).to_have_count(3)
+        expect(sheet.locator('input[name="status"]:enabled')).to_have_count(3)
+        expect(sheet.locator('input[name="status"]:checked')).to_have_count(0)
+        lead_box = lead.bounding_box()
+        rows_box = sheet.locator("fieldset.status .rows").bounding_box()
+        assert lead_box and rows_box
+        assert lead_box["y"] + lead_box["height"] <= rows_box["y"], (lead_box, rows_box)
+        _status_row(page, "queued").check()
+        sheet.locator("button.save").click()
+        expect(sheet).to_be_hidden()
+        _await_status(page, stack, found, "queued")
+        with psycopg.connect(stack["dsn"]) as conn:
+            decisions = conn.execute(
+                "SELECT decision FROM candidate_decision WHERE copy_id = %s", (found,)
+            ).fetchall()
+        assert decisions == [("queued",)], decisions
+        # A decision has no undo (design D9): the bar only says the new
+        # status and where the copy is shown (D10).
+        bar = page.locator("#undo-bar")
+        expect(bar.locator('[role="status"] .done')).to_have_text(
+            "購入保留中にしました（古本屋で表示されます）"
+        )
+        expect(bar.get_by_text("元に戻す")).to_be_hidden()
+        assert refusals == [], refusals
+        # Decided elsewhere while its sheet is open: 要確認 says so as 新刊
+        # does (pending_status's attention wording).
+        moved_isbn = _isbn13("978400000093")
+        moved = add_candidate(stack, "93", moved_isbn)
+        _type_isbn(page, moved_isbn)  # still on the scan view
+        result.locator(f'article.card[data-copy-id="{moved}"] .title').click()
+        expect(sheet).to_be_visible()
+        with psycopg.connect(stack["dsn"]) as conn:
+            conn.execute(
+                "UPDATE 個別資料 SET status = 'research' WHERE id = %s", (moved,)
+            )
+        _status_row(page, "want").check()
+        sheet.locator("button.save").click()
+        expect(sheet).to_be_hidden()
+        handled = page.locator('#attention li[data-kind="pending_status"]')
+        expect(handled).to_contain_text(
+            f"{TRIAGE_TITLE} 93: 他で処理済み（現在 調査中）"
+        )
+        _open_triage(page)
+        expect(_candidate_card(page, found)).to_have_count(0)
+        # A loaded pending copy, from 検索.
+        _open_search(page)
+        page.fill("#search-input", f"{TITLE}E")
+        card = page.locator(f'#search-results article.card[data-copy-id="{loaded}"]')
+        card.locator(".title").click()
+        expect(sheet).to_be_visible()
+        expect(sheet.locator("fieldset.status .lead")).to_be_visible()
+        # Its card leaves the results while the sheet is open: キャンセル
+        # returns focus to the results, not to the hidden list.
+        page.evaluate(
+            """() => {
+              const input = document.getElementById("search-input");
+              input.value = "どこにもない";
+              input.dispatchEvent(new Event("input", { bubbles: true }));
+            }"""
+        )
+        expect(card).to_have_count(0)
+        sheet.locator("button.cancel").click()
+        expect(sheet).to_be_hidden()
+        page.wait_for_function("() => document.activeElement?.id === 'search-results'")
+        page.fill("#search-input", f"{TITLE}E")
+        card.locator(".title").click()
+        expect(sheet).to_be_visible()
+        _status_row(page, "want").check()
+        sheet.locator("button.save").click()
+        expect(sheet).to_be_hidden()
+        _await_status(page, stack, loaded, "want")
+        _sync_idle(page)
+        assert any("is not a discovery candidate" in body for body in refusals), (
+            refusals
+        )
+        # Only the decision made elsewhere waits in 要確認.
+        expect(page.locator("#attention li")).to_have_count(1)
+        expect(handled).to_have_count(1)
+        with psycopg.connect(stack["dsn"]) as conn:
+            (count,) = conn.execute(
+                "SELECT count(*) FROM candidate_decision WHERE copy_id = %s", (loaded,)
+            ).fetchone()
+        assert count == 0
+    finally:
+        _unmark_loaded(stack)
+
+
+def _undo_bar(page):
+    """The undo bar, its status's announcement (the `.done` line) and its
+    「元に戻す」 button (shop-card-edit D9, D10)."""
+    bar = page.locator("#undo-bar")
+    return (
+        bar,
+        bar.locator('[role="status"] .done'),
+        bar.get_by_role("button", name="元に戻す", exact=True),
+    )
+
+
+def test_card_editor_leaves_list(stack, world, doujinshi, shop_signed_in):
+    """Scenario (client/shopping-pwa: A card that leaves its list says where
+    it went) A 同人誌 set to queued leaves the market; then 「元に戻す」
+    returns it, and 検索 finds it and opens its editor from its row (D4a).
+    Also D9 (Gate 3 fix 2): the bar names what changed (メモ alone; status
+    and メモ together, both undone), and an undo after a change elsewhere is
+    a compare-and-set listed in 要確認 (Review Focus 4)."""
+    page = shop_signed_in
+    _fresh(page)
+    sheet = _sheet(page)
+    save = sheet.locator("button.save")
+    bar, said, undo = _undo_bar(page)
+    want, a1 = doujinshi["want"], world["a1"]
+    note = page.locator("#edit-note")
+    # A 同人誌 set to queued leaves the market, and the bar says where it is.
+    _preset(page, "market")
+    card = _card(page, want)
+    card.locator(".title").click()
+    expect(sheet).to_be_visible()
+    _status_row(page, "queued").check()
+    save.click()
+    expect(sheet).to_be_hidden()
+    expect(card).to_have_count(0)
+    expect(bar).to_be_visible()
+    expect(said).to_have_text("購入保留中にしました（検索で表示されます）")
+    # 「元に戻す」: want again, and back on the market.
+    undo.click()
+    expect(bar).to_be_hidden()
+    expect(card).to_be_visible()
+    _await_status(page, stack, want, "want")
+    # Queued once more, then found in 検索 and changed from its row.
+    card.locator(".title").click()
+    expect(sheet).to_be_visible()
+    expect(sheet.locator(".gone")).to_be_hidden()
+    expect(_status_row(page, "want")).to_be_checked()
+    _status_row(page, "queued").check()
+    expect(_status_row(page, "queued")).to_be_checked()
+    save.click()
+    expect(card).to_have_count(0)
+    _await_status(page, stack, want, "queued")
+    _open_search(page)
+    page.fill("#search-input", DOUJINSHI_WANT)
+    row = page.locator(f'#search-results li[data-edit-copy="{want}"]')
+    row.locator(".title").click()
+    expect(sheet).to_be_visible()
+    expect(_status_row(page, "queued")).to_be_checked()
+    _status_row(page, "want").check()
+    save.click()
+    expect(sheet).to_be_hidden()
+    _await_status(page, stack, want, "want")
+    # メモ alone: 「メモを変更しました」.
+    _from_menu(page, '[data-menu="list"]')
+    _preset(page, "used")
+    a1_card = _card(page, a1)
+    a1_card.locator(".title").click()
+    note.fill("A")
+    save.click()
+    expect(said).to_have_text("メモを変更しました")
+    expect(undo).to_be_visible()
+    _await_notes(page, stack, a1, "A")
+    # Status and メモ: 「変更しました」, and 「元に戻す」 undoes both.
+    a1_card.locator(".title").click()
+    _status_row(page, "research").check()
+    note.fill("B")
+    save.click()
+    expect(said).to_have_text("変更しました")
+    undo.click()
+    expect(bar).to_be_hidden()
+    _await_status(page, stack, a1, "want")
+    _await_notes(page, stack, a1, "A")
+    # Undo after a change elsewhere: the reverse write finds `purchased`, so
+    # a1 stays purchased and 要確認 lists it. Focus holds the bar meanwhile.
+    _sync_idle(page)
+    a1_card.locator(".title").click()
+    _status_row(page, "queued").check()
+    save.click()
+    expect(said).to_have_text("状態を変更しました")
+    undo.focus()
+    _await_status(page, stack, a1, "queued")
+    _sync_idle(page)
+    with psycopg.connect(stack["dsn"]) as conn:
+        conn.execute("UPDATE 個別資料 SET status = 'purchased' WHERE id = %s", (a1,))
+    undo.click()
+    item = page.locator("#attention li", has_text=f"{TITLE}A")
+    expect(item).to_contain_text("購入保留中 → 買いたい")
+    expect(item).to_contain_text("購入済み")
+    assert _status(stack, a1) == "purchased"
+    expect(_pending(page)).to_have_text("0")
+
+
+def test_card_editor_copy_gone(stack, world, shop_signed_in):
+    """Scenario (client/shopping-pwa: A tap on a card opens its editor) The
+    copy changes elsewhere while its editor is open: bought elsewhere, then a
+    sync; the sheet stays open, 保存 is disabled, and a line says why (D11)."""
+    page = shop_signed_in
+    _fresh(page)
+    a1 = world["a1"]
+    sheet = _sheet(page)
+    save = sheet.locator("button.save")
+    gone = sheet.locator(".gone")
+    _sync_idle(page)
+    _card(page, a1).locator(".title").click()
+    expect(sheet).to_be_visible()
+    expect(gone).to_be_hidden()
+    _status_row(page, "queued").check()
+    expect(save).to_be_enabled()
+    with psycopg.connect(stack["dsn"]) as conn:
+        conn.execute("UPDATE 個別資料 SET status = 'purchased' WHERE id = %s", (a1,))
+    page.evaluate("() => window.dispatchEvent(new Event('online'))")
+    expect(gone).to_have_text("この資料は変更されたため保存できません")
+    expect(gone).to_be_visible()
+    expect(save).to_be_disabled()
+    expect(sheet).to_be_visible()
+    sheet.locator("button.cancel").click()
+    expect(sheet).to_be_hidden()
+    expect(_pending(page)).to_have_text("0")
+
+
 def test_cart_undo_restores_status(stack, world, shop_signed_in):
     page = shop_signed_in
     _fresh(page)

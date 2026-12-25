@@ -189,6 +189,17 @@ export const DOUJINSHI_STATUSES = ["want", "in cart", "pending"];
 // an `in cart` copy is on the 会計 board already.
 export const MARKABLE_BOUGHT = ["want", "pending"];
 
+// Where a copy with `status` is shown (shop-card-edit D10), as the label key
+// of the preset that lists it, else 検索: the status × preset table behind
+// 「購入保留中にしました（検索で表示されます）」. A 同人誌 is listed only on
+// the market (DOUJINSHI_STATUSES); a book on 買いたい本 when wanted, else on
+// 古本屋 (PRESETS.used); `in cart` is on every preset, so never announced.
+export function shownIn(status, { doujinshi = false } = {}) {
+  if (doujinshi) return DOUJINSHI_STATUSES.includes(status) ? "presetMarket" : "search";
+  if (PRESETS.want.includes(status)) return "presetWant";
+  return PRESETS.used.includes(status) ? "presetUsed" : "search";
+}
+
 // A row the device added for an entry still waiting to be sent: its id is a
 // local, negative one (doujinshi-entry D15).
 export const isLocalCopy = (id) => typeof id === "number" && id < 0;
@@ -343,6 +354,15 @@ function setStatus(card, status, list) {
   else line.remove();
 }
 
+// Marks a card (or 検索's 同人誌 row) as opening the card editor
+// (shop-card-edit D4): focusable, and announced as opening a dialog. app.js
+// opens the editor only for what is marked so: not a 新刊 card, a held,
+// owned or add card, or a 同人誌 still waiting to be sent.
+export function editable(el) {
+  el.tabIndex = 0;
+  el.setAttribute("aria-haspopup", "dialog");
+}
+
 // Sets the cart button as the status shows: 「カゴに入れる」, or 「カゴの中
 // ✓」 pressed (cart.js toggles it).
 function setCartButton(card, status) {
@@ -352,8 +372,12 @@ function setCartButton(card, status) {
   cart.setAttribute("aria-pressed", String(inCart));
 }
 
+// A copy's メモ as a card shows it (shop-card-edit D12): in full, and none
+// when it is blank.
+const cardNote = (notes) => (notes != null && notes.trim() !== "" ? notes : null);
+
 // A wanted or `pending` 同人誌 copy's card: its title, サークル, 即売会 and
-// 回次, and status, every value in full; the cart button as on a book's
+// 回次, its メモ, and status, every value in full; the cart button as on a book's
 // card, and 「購入済みにする」 for a `want` or `pending` copy (D12). A row
 // still waiting to be sent (a local id, D15) says 「送信待ち」 and has no
 // buttons: the server doesn't know its id yet.
@@ -364,7 +388,12 @@ export function renderDoujinshiCard(row) {
   card.dataset.copyId = row["個別資料_id"];
   card.dataset.status = row.status;
   const event = [row["即売会"], row["回次"]].filter((part) => part != null).join(" ");
-  const values = { title: row.title, circles: (row["サークル"] ?? []).join("、"), event };
+  const values = {
+    title: row.title,
+    circles: (row["サークル"] ?? []).join("、"),
+    event,
+    notes: cardNote(row.notes),
+  };
   for (const el of card.querySelectorAll("[data-field]")) {
     const value = values[el.dataset.field];
     if (value == null || value === "") el.remove();
@@ -377,6 +406,7 @@ export function renderDoujinshiCard(row) {
     for (const button of card.querySelectorAll("button")) button.remove();
   } else {
     waiting.remove();
+    editable(card);
     setCartButton(card, row.status);
     if (!MARKABLE_BOUGHT.includes(row.status)) card.querySelector("button.bought").remove();
   }
@@ -442,6 +472,10 @@ export function rowImages(kind, row) {
   }
   return { ...none, cover: coverOf(row) ?? amazonOf(row), mark: markOf(row) };
 }
+
+// Whether a tap has shown the 同人誌's covers clear since the view or the
+// preset last changed (D5, #539).
+export const isRevealed = (doujinshiId) => revealed.has(String(doujinshiId));
 
 // Shows a 同人誌's blurred covers clear wherever they are drawn, now and in
 // later draws (D5); the redraw is in place, so scroll and focus stay put.
@@ -580,6 +614,7 @@ export function renderCard(row, { list = false, named = [] } = {}) {
   // A magazine issue has no ISBN: its card shows its 491 code there
   // (shop-magazines D10).
   const values = { ...row, isbn: row.isbn?.replace(/-/g, "") ?? issueCode(row) };
+  values.notes = cardNote(row.notes); // under the ISBN (shop-card-edit D12)
   if (values["版表示"] === DEFAULT_EDITION) values["版表示"] = null;
   for (const field of named) values[field] = null;
   for (const el of card.querySelectorAll("[data-field]")) {
@@ -600,6 +635,7 @@ export function renderCard(row, { list = false, named = [] } = {}) {
   }
   setStatus(card, row.status, list);
   setCartButton(card, row.status);
+  editable(card);
   applyLabels(card);
   // A stored 書影 always wins; Amazon's image stands in for a missing one.
   const { cover, mark } = rowImages("copy", row);
