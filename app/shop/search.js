@@ -10,6 +10,7 @@ import { coverNode } from "./cover.js";
 import { applyLabels, currentLang } from "./i18n.js";
 import {
   addImage,
+  editable,
   isLocalCopy,
   MARKABLE_BOUGHT,
   renderCard,
@@ -108,6 +109,7 @@ export function searchTitles(
       reason: null,
       book: row,
       undo: undoableCopy(row, local),
+      edit: editCopy(row, wanted),
     });
   }
   for (const add of adds) {
@@ -204,6 +206,7 @@ export function renderResults(matches) {
     li.append(line("status", null, statusKey(match)));
     if (match.reason) li.append(line("reason", null, `reason.${match.reason}`));
     if (match.undo) li.append(unboughtButton(match.undo));
+    if (match.edit != null) markEditable(li, match.edit);
     applyLabels(li);
     withImages(li, match.source, match[IMAGE_ROWS[match.source]], match.isbn);
     return li;
@@ -247,6 +250,25 @@ export function doujinshiState(row, local = new Map()) {
   if (held || statuses.some((status) => OWNED.has(status))) return { state: "owned" };
   const i = statuses.findIndex((s) => WANTED.has(s));
   return i >= 0 ? { state: "wanted", status: statuses[i], copyId: ids[i] } : { state: "neither" };
+}
+
+// The copy a 同人誌's 検索 row opens in the card editor (shop-card-edit
+// D4a): its copy in doujinshi_purchase_list (`wanted`), the lowest copy
+// number when there are several, as a 個別資料_id; or null for a 同人誌 with
+// none there (owned only), or one whose copy is still waiting to be sent.
+export function editCopy(row, wanted = []) {
+  const ids = wanted
+    .filter((copy) => copy["同人誌_id"] === row["同人誌_id"])
+    .map((copy) => copy["個別資料_id"])
+    .filter((id) => !isLocalCopy(id))
+    .sort((a, b) => a - b);
+  return ids[0] ?? null;
+}
+
+// A 同人誌 row that opens the card editor for copy `id` (D4a).
+function markEditable(li, id) {
+  li.dataset.editCopy = String(id);
+  editable(li);
 }
 
 // The copy 「購入済みにする」 is offered for (doujinshi-entry D12), as
@@ -401,6 +423,8 @@ export function renderCircles(
         bought.dataset.status = copy.status;
         li.append(bought);
       }
+      const edit = editCopy(row, wanted);
+      if (edit != null) markEditable(li, edit);
       withImages(li, "doujinshi", row);
       list.append(li);
     }

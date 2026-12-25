@@ -95,9 +95,10 @@ import {
   tidyMoney,
   toggleCart,
 } from "./cart.js";
+import { initEditor, openEditor, refreshEditor } from "./edit.js";
 import { isAdult, refusalField } from "./entry.js";
 import { initEntryForm, openBoughtSheet, openEntryForm, unmarkBought } from "./entry-form.js";
-import { applyLabels, currentLang, setLang, t } from "./i18n.js";
+import { applyLabels, changeText, currentLang, setLang, t } from "./i18n.js";
 import { all, del, get, keys, put } from "./idb.js";
 import {
   compareDoujinshi,
@@ -758,6 +759,71 @@ $("#app").addEventListener("click", async (event) => {
   await sync();
 });
 
+// The card editor (edit.js; shop-card-edit D4, D4a): a tap on a card, or on
+// 検索's 同人誌 row, marked as opening it (lists.js editable), that isn't on
+// its cover or mark (the full-size view keeps those), a control or a link.
+// A redraw that moves another card under the finger opens nothing (#457):
+// the copy under `pointerdown` is remembered, and a click on another copy is
+// ignored; a click with no press before it (assistive technology) opens.
+const EDIT_OPENER = 'article.card[aria-haspopup="dialog"], li[data-edit-copy][aria-haspopup="dialog"]';
+const NOT_EDIT = "img, button, a, input, label, select, textarea, summary, [role=button]";
+let pressedCopy; // undefined: no press since the last click; null: not on a card
+
+function editOpener(target) {
+  if (!(target instanceof Element) || target.closest(NOT_EDIT)) return null;
+  const opener = target.closest(EDIT_OPENER);
+  return opener && !opener.closest("#view-triage") ? opener : null;
+}
+
+const openerCopy = (opener) => Number(opener.dataset.editCopy ?? opener.dataset.copyId);
+
+$("#app").addEventListener("pointerdown", (event) => {
+  const opener = editOpener(event.target);
+  pressedCopy = opener ? openerCopy(opener) : null;
+});
+// A press the browser takes back (a touch that became a scroll) sends no
+// click: forget it, or the next click with no press (VoiceOver) on another
+// card would be ignored once.
+$("#app").addEventListener("pointercancel", () => {
+  pressedCopy = undefined;
+});
+$("#app").addEventListener("click", (event) => {
+  const pressed = pressedCopy;
+  pressedCopy = undefined;
+  const opener = editOpener(event.target);
+  if (!opener) return;
+  const id = openerCopy(opener);
+  if (pressed !== undefined && pressed !== id) return;
+  openEditor(id, { from: opener });
+});
+$("#app").addEventListener("keydown", (event) => {
+  if (event.key !== "Enter" && event.key !== " ") return;
+  const opener = event.target instanceof Element && event.target.matches(EDIT_OPENER)
+    ? event.target
+    : null;
+  if (!opener || opener.closest("#view-triage")) return;
+  event.preventDefault();
+  openEditor(openerCopy(opener), { from: opener });
+});
+initEditor({
+  refresh: async () => {
+    await renderList();
+    await refreshResult();
+    if (!$("#view-search").hidden) await renderSearch();
+  },
+  send: () => sync(),
+  // After 保存: the undo bar, with what changed or where the copy went
+  // (D9, D10). Its undo is null for a 新刊 decision, which has none.
+  saved: ({ title, label, labelKey, undo }) =>
+    showUndoBar({
+      title,
+      label,
+      labelKey,
+      button: undo ? { key: "undo", className: "undo" } : null,
+      undo,
+    }),
+});
+
 // The 会計 board. The store, time, currency, tax rate and 「価格は税抜」,
 // once set by the owner, are kept until the purchase is recorded (choosing
 // 「新しい店…」 sets nothing until the store is added); a money field is
@@ -1312,11 +1378,17 @@ function showRecorded(text) {
 // The undo bar (undo-bar D1–D7): after 「購入済みにする」 on a market card,
 // 「購入済みにしました」 and 「買いたいに戻す」 for UNDO_MS, the time held while
 // the bar has focus or a finger on it and restarted in full after. One bar:
-// a second mark replaces its row, and its status is cleared, then written on
-// the next frame, so it is announced again (D3). The title is for VoiceOver
-// only (D5). Focus is never moved to it.
+// a second use replaces the first, and its status is cleared, then written
+// on the next frame, so it is announced again (D3). The title is for
+// VoiceOver only (D5). Focus is never moved to it.
+//
+// A use is {title, label, labelKey?, button?: {key, className}, undo()}:
+// the status's text (labelKey, when it is one label, so a language switch
+// redraws it), and the button, which runs `undo` once the bar is hidden.
+// The card editor's 保存 shows what changed and 「元に戻す」, or for a 新刊
+// decision only the announcement, with no button (shop-card-edit D9, D10).
 const UNDO_MS = 8000;
-let undoRow = null;
+let undoUse = null;
 let undoTimer = 0;
 let undoHeld = { focus: false, pointer: false };
 
@@ -1328,32 +1400,58 @@ function startUndoTimer() {
 
 function hideUndoBar() {
   clearTimeout(undoTimer);
-  undoRow = null;
+  undoUse = null;
   undoHeld = { focus: false, pointer: false };
   const bar = $("#undo-bar");
   bar.hidden = true;
   bar.querySelector("[role=status]").replaceChildren();
 }
 
-function showUndoBar(row) {
+function showUndoBar(use) {
   const bar = $("#undo-bar");
   const status = bar.querySelector("[role=status]");
-  undoRow = row;
+  const button = bar.querySelector("button");
+  undoUse = use;
   status.replaceChildren();
+  button.hidden = !use.button;
+  if (use.button) {
+    button.className = use.button.className;
+    button.dataset.i18n = use.button.key;
+    button.textContent = t(use.button.key);
+  }
   bar.hidden = false;
   requestAnimationFrame(() => {
-    if (undoRow !== row) return;
+    if (undoUse !== use) return;
     const done = document.createElement("span");
     done.className = "done";
-    done.dataset.i18n = "undoBar.done";
-    done.textContent = t("undoBar.done");
+    if (use.labelKey) done.dataset.i18n = use.labelKey;
+    done.textContent = use.labelKey ? t(use.labelKey) : use.label;
     const title = document.createElement("span");
     title.className = "visually-hidden";
-    title.textContent = `${t("colon")}${row.title ?? ""}`;
+    title.textContent = `${t("colon")}${use.title ?? ""}`;
     status.replaceChildren(done, title);
   });
   startUndoTimer();
 }
+
+// Undo-bought's use (undo-bar D5): 「買いたいに戻す」 puts the copy back,
+// online or offline; then focus goes to the returned card's 「購入済みにする」,
+// else to the list, not lost with the hidden button.
+const boughtUse = (row) => ({
+  title: row.title,
+  labelKey: "undoBar.done",
+  button: { key: "unmarkBought", className: "unbought" },
+  undo: async () => {
+    await unmarkBought(row);
+    await latestDraw;
+    const back = $(`#list article.card[data-copy-id="${row.個別資料_id}"] button.bought`);
+    if (back) back.focus();
+    else {
+      $("#list").tabIndex = -1;
+      $("#list").focus();
+    }
+  },
+});
 
 const undoBar = $("#undo-bar");
 undoBar.addEventListener("focusin", () => {
@@ -1363,7 +1461,7 @@ undoBar.addEventListener("focusin", () => {
 undoBar.addEventListener("focusout", (event) => {
   if (undoBar.contains(event.relatedTarget)) return;
   undoHeld.focus = false;
-  if (undoRow) startUndoTimer();
+  if (undoUse) startUndoTimer();
 });
 undoBar.addEventListener("pointerdown", () => {
   undoHeld.pointer = true;
@@ -1372,25 +1470,16 @@ undoBar.addEventListener("pointerdown", () => {
 for (const type of ["pointerup", "pointercancel"]) {
   undoBar.addEventListener(type, () => {
     undoHeld.pointer = false;
-    if (undoRow) startUndoTimer();
+    if (undoUse) startUndoTimer();
   });
 }
 
-// 「買いたいに戻す」 on the bar: undo-bought's undo for that copy, online or
-// offline; then focus goes to the returned card's 「購入済みにする」, else
-// to the list, not lost with the hidden button (D5).
+// The bar's button: the shown use's undo, once the bar is hidden.
 undoBar.querySelector("button").addEventListener("click", async () => {
-  const row = undoRow;
-  if (!row) return;
+  const use = undoUse;
+  if (!use?.undo) return;
   hideUndoBar();
-  await unmarkBought(row);
-  await latestDraw;
-  const back = $(`#list article.card[data-copy-id="${row.個別資料_id}"] button.bought`);
-  if (back) back.focus();
-  else {
-    $("#list").tabIndex = -1;
-    $("#list").focus();
-  }
+  await use.undo();
 });
 
 // After a sync pass: a purchase gone from the queue and not refused was
@@ -2009,6 +2098,7 @@ async function runPass(verdict, retry) {
   }
   setOffline(result.state === "offline");
   await renderList();
+  await refreshEditor(); // the open editor's copy, against the new rows (D11)
   // 新刊 follows the server after each pass that reached it, so also when
   // the network comes back (unified-app D3).
   if (panelShown === "triage" && appView) {
@@ -2072,7 +2162,8 @@ function attentionText(item) {
         ? (payload?.title ?? payload?.isbn)
         : item.kind);
   const { reason } = item;
-  const decision = item.kind === "triage" ? triageRefusal(reason) : null;
+  const decision =
+    item.kind === "triage" || item.kind === "pending_status" ? triageRefusal(reason) : null;
   if (decision) return `${name}: ${decision}`;
   // A 同人誌 copy on a 購入 can't be put back (undo-bought D3), said from
   // labels rather than the server's English.
@@ -2086,9 +2177,11 @@ function attentionText(item) {
   }
   const field = item.kind === "doujinshi" ? refusalField(reason?.details) : null;
   if (field) return `${name}: ${t("entry.refused").replace("{field}", t(field))}`;
+  // A compare-and-set that found another value: a status, メモ or 成人指定
+  // (i18n.js changeText; shop-card-edit D7, D8).
   if (reason?.to !== undefined) {
-    const change = `${statusLabel(reason.from)} → ${statusLabel(reason.to)}`;
-    return `${name}: ${t("changedElsewhere")} (${change}; ${t("nowStatus")} ${statusLabel(reason.actual)})`;
+    const { change, actual } = changeText(item.kind, reason);
+    return `${name}: ${t("changedElsewhere")} (${change}; ${t("nowStatus")} ${actual})`;
   }
   // A clash of store, time and number: asks for the number, or says this
   // receipt may be recorded already (purchase-transaction-number D8).
@@ -2766,7 +2859,7 @@ $("#list").addEventListener("click", async (event) => {
     { 個別資料_id: id, status: card.dataset.status, title: row.title },
     // Only while the list is still shown: a view opened before the write
     // was queued keeps the bar off (undo-bar D7).
-    { onMarked: (marked) => panelShown === "list" && showUndoBar(marked) },
+    { onMarked: (marked) => panelShown === "list" && showUndoBar(boughtUse(marked)) },
   );
 });
 

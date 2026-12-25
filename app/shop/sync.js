@@ -26,6 +26,13 @@ export function retryDelay(step) {
 // write changes locally: books, and wanted 同人誌.
 export const COPY_SOURCES = ["shop_copy", "doujinshi_purchase_list"];
 
+// The sources a copy's メモ is edited in (shop-card-edit D4b): COPY_SOURCES,
+// and pending books, whose rows carry `notes` too.
+const NOTE_SOURCES = [...COPY_SOURCES, "shop_pending_copy"];
+
+// A メモ as stored: all-blank text is null (shop-card-edit D7).
+export const noteValue = (text) => (text == null || text.trim() === "" ? null : text);
+
 // A copy's board line key, which is also the `cart` store key of when the
 // copy went into the cart, {key, copy, added_at} (receipt-details D29),
 // kept beside the earlier status under the copy's id.
@@ -178,6 +185,57 @@ export function setLocalStatus(t, id, status, { insert = null } = {}) {
   }
 }
 
+// Sets a copy's メモ in the snapshot, inside transaction `t` (over
+// "snapshot"), in every source the editor reads it from (shop-card-edit D4b,
+// D7); blank text is null. The `note` kind's local apply and REAPPLY.note.
+export function setLocalNote(t, id, notes) {
+  const value = noteValue(notes);
+  for (const name of NOTE_SOURCES) {
+    changeSource(t, name, (entry) => {
+      let changed = false;
+      for (const row of entry.rows) {
+        if (row["個別資料_id"] !== id || row.notes === value) continue;
+        row.notes = value;
+        changed = true;
+      }
+      return changed;
+    });
+  }
+}
+
+// Sets a 同人誌's 成人指定 (a name) on every row of it in the snapshot,
+// inside transaction `t` (over "snapshot"); in 同人誌_一覧 it is no longer
+// unchecked, as the server's clear_unchecked_rating trigger makes it
+// (shop-card-edit D8). Views compute "adult" from the name, so a redraw
+// re-blurs. `informal`, the rating's label (成人指定.informal_name), is
+// kept in step on every row when given, so the sheet shows the new label
+// before the next refresh. The `rating` kind's local apply and
+// REAPPLY.rating (which takes it from the entry's meta.informal).
+export function setLocalRating(t, doujinshiId, name, informal) {
+  for (const source of ["doujinshi_purchase_list", "同人誌_一覧"]) {
+    const list = source === "同人誌_一覧";
+    changeSource(t, source, (entry) => {
+      let changed = false;
+      for (const row of entry.rows) {
+        if (row["同人誌_id"] !== doujinshiId) continue;
+        if (row["成人指定"] !== name) {
+          row["成人指定"] = name;
+          changed = true;
+        }
+        if (informal !== undefined && row.informal_name !== informal) {
+          row.informal_name = informal;
+          changed = true;
+        }
+        if (list && row["成人指定_未確認"] !== false) {
+          row["成人指定_未確認"] = false;
+          changed = true;
+        }
+      }
+      return changed;
+    });
+  }
+}
+
 // Removes a copy from the device's shop_pending_copy, inside transaction `t`
 // (which must include "snapshot"), joined as setLocalStatus's changes are.
 export function dropLocalPending(t, id) {
@@ -241,6 +299,24 @@ export function applyDecision(t, { copy_id, decision }, entry) {
   const candidate = entry?.meta?.row;
   setLocalStatus(t, copy_id, decision, {
     insert: candidate ? copyRowFromCandidate(candidate, decision) : null,
+  });
+}
+
+// The editor's 新刊 decision on a pending copy (shop-card-edit D6), applied
+// as applyDecision is, with two differences. meta.row is the copy's own row,
+// and shop_pending_copy keeps shop_copy's columns, so the inserted row keeps
+// its シリーズ, terms and メモ (copyRowFromCandidate alone nulls them, and the
+// book would drop out of series and term filters until the decision is
+// sent). And a 同人誌 (a row with 同人誌_id) is never inserted: shop_copy
+// holds only books, and setLocalStatus already sets its status in
+// doujinshi_purchase_list. The local apply, and REAPPLY.pending_status.
+export function applyPendingStatus(t, { copy_id, to }, entry) {
+  dropLocalPending(t, copy_id);
+  if (to === "dismiss") return;
+  const row = entry?.meta?.row;
+  const book = row && row["同人誌_id"] == null;
+  setLocalStatus(t, copy_id, to, {
+    insert: book ? { ...copyRowFromCandidate(row, to), ...row } : null,
   });
 }
 
@@ -438,6 +514,68 @@ async function replayStatus({ payload: { id, from, to, purchase_date } }) {
   const actual = reread.data[0]?.status ?? null;
   if (actual === to) return DONE;
   return { outcome: "attention", reason: { from, to, actual } };
+}
+
+// A compare-and-set of one column (shop-card-edit D7, D8), as replayStatus
+// does status: `column` of row `id` in `table` becomes `to` where it is still
+// `from` (null compared with IS NULL, as PostgREST has no IS NOT DISTINCT
+// FROM). Zero rows back: done if a reread finds `to` (an earlier send got
+// through), else attention with {from, to, actual}. A row the reread can't
+// find needs attention even when `to` is null.
+async function replayColumn(table, column, id, from, to) {
+  const { data, error, status } = await withRetry(
+    timedRequest((signal) => {
+      const update = db
+        .from(table)
+        .update({ [column]: to })
+        .eq("id", id);
+      const where = from === null ? update.is(column, null) : update.eq(column, from);
+      return where.select(`id,${column}`).abortSignal(signal);
+    }),
+  );
+  if (error) return failure(error, status);
+  if (data.length > 0) return DONE;
+  const reread = await withRetry(
+    timedRequest((signal) =>
+      db.from(table).select(column).eq("id", id).retry(false).abortSignal(signal),
+    ),
+  );
+  if (reread.error) return failure(reread.error, reread.status);
+  const row = reread.data[0];
+  if (row && row[column] === to) return DONE;
+  return { outcome: "attention", reason: { from, to, actual: row?.[column] ?? null } };
+}
+
+// メモ (shop-card-edit D7): {id, from, to}, blank as null.
+async function replayNote({ payload: { id, from, to } }) {
+  return replayColumn("個別資料", "notes", id, noteValue(from), noteValue(to));
+}
+
+// 成人指定 (shop-card-edit D8): {doujinshi_id, from, to}, 成人指定 names.
+async function replayRating({ payload: { doujinshi_id, from, to } }) {
+  return replayColumn("同人誌", "成人指定", doujinshi_id, from, to);
+}
+
+// A pending copy's status from the card editor (shop-card-edit D6): the
+// phone can't tell offline whether discovery found it, so the 新刊 decision
+// is tried first (idempotent by op_id). Refused as 「is not a discovery
+// candidate」 (a copy loaded from Airtable, or a 同人誌), it is the status
+// compare-and-set from `pending`; 「no longer pending」 goes to attention,
+// as `triage` does. The refusals are told apart by their message: both are
+// 55000.
+async function replayPendingStatus({ op_id, payload: { copy_id, to } }) {
+  const { error, status } = await withRetry(
+    timedRequest((signal) =>
+      db.rpc("decide_candidate", { op_id, copy_id, decision: to }).abortSignal(signal),
+    ),
+  );
+  if (!error) return DONE;
+  const message = String(error?.message ?? "");
+  if (message.includes("is not a discovery candidate")) {
+    return replayStatus({ payload: { id: copy_id, from: "pending", to } });
+  }
+  const result = failure(error, status);
+  return message.includes("no longer pending") ? { ...result, outcome: "attention" } : result;
 }
 
 // D4: record_purchase is idempotent by op_id; payload is its other arguments.
@@ -669,8 +807,8 @@ async function replayCover({ payload: { entry_op_id, photo_key, mime, sha256 } }
 }
 
 // A kind with no replay here stays queued and is skipped: it never holds up
-// the others.
-const REPLAY = {
+// the others. Exported for the unit tests (tests/app/test_shop_edit.py).
+export const REPLAY = {
   status: replayStatus,
   purchase: replayPurchase,
   add: replayAdd,
@@ -695,6 +833,10 @@ const REPLAY = {
   bought: replayStatus,
   unbought: replayUnbought,
   doujinshi_cover: replayCover,
+  // The card editor (shop-card-edit D6–D8).
+  note: replayNote,
+  rating: replayRating,
+  pending_status: replayPendingStatus,
 };
 
 // Re-applies a still-queued write to a freshly fetched snapshot, given the
@@ -711,6 +853,11 @@ export const REAPPLY = {
   doujinshi: applyEntry,
   bought: (t, { id, to }) => setLocalStatus(t, id, to),
   unbought: applyUnbought,
+  note: (t, { id, to }) => setLocalNote(t, id, to),
+  rating: (t, { doujinshi_id, to }, entry) =>
+    setLocalRating(t, doujinshi_id, to, entry?.meta?.informal),
+  // As a kept 新刊 decision (shop-card-edit D6).
+  pending_status: applyPendingStatus,
 };
 
 // Whether the server has the add `opId` and it is no longer kept.
@@ -771,6 +918,24 @@ export const SETTLED = {
     COPY_SOURCES.some((name) =>
       (rows[name] ?? []).some((row) => row["個別資料_id"] === copy_id && row.status === decision),
     ),
+  // The card editor (shop-card-edit D6–D8): the copy's メモ, or the 同人誌's
+  // 成人指定 (and no longer unchecked), is `to` on the server; a pending
+  // copy's status write is settled as `status` is.
+  note: ({ id, to }, rows) =>
+    NOTE_SOURCES.some((name) =>
+      (rows[name] ?? []).some(
+        (row) => row["個別資料_id"] === id && noteValue(row.notes) === noteValue(to),
+      ),
+    ),
+  rating: ({ doujinshi_id, to }, rows) => {
+    const of = (name) => (rows[name] ?? []).filter((row) => row["同人誌_id"] === doujinshi_id);
+    const found = [...of("doujinshi_purchase_list"), ...of("同人誌_一覧")];
+    return (
+      found.length > 0 &&
+      found.every((row) => row["成人指定"] === to && row["成人指定_未確認"] !== true)
+    );
+  },
+  pending_status: ({ copy_id, to }, rows) => SETTLED.status({ id: copy_id, to }, rows),
 };
 
 // Copies each local add's outcome from the server's row for its op id

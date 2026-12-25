@@ -235,6 +235,13 @@ export function coverPath(同人誌_id, sha256, type) {
   return `${同人誌_id}/${sha256}.${ext}`;
 }
 
+// The order 成人指定 are offered in, by the entry form and the card editor
+// (shop-card-edit D8): by JPRO code, then name. `a` and `b` are the
+// snapshot's 成人指定 rows.
+export function byRatingOrder(a, b) {
+  return a.jpro_code.localeCompare(b.jpro_code) || a.name.localeCompare(b.name);
+}
+
 // Whether a rating blurs the photo (D22): the JPRO codes 03 (成人向け（性）)
 // and 04 (成人向け（暴力）). `ratings` are the snapshot's 成人指定 rows.
 export function isAdult(name, ratings) {

@@ -322,6 +322,14 @@ export const LABELS = {
     markBought: "購入済みにする",
     unmarkBought: "買いたいに戻す",
     "undoBar.done": "購入済みにしました",
+    // After the card editor's 保存 (shop-card-edit D9, D10): what changed,
+    // or, when the card left the list, its new status and where it is shown.
+    "undoBar.status": "状態を変更しました",
+    "undoBar.note": "メモを変更しました",
+    "undoBar.rating": "成人指定を変更しました",
+    "undoBar.edited": "変更しました",
+    undo: "元に戻す",
+    moved: "{status}にしました（{place}で表示されます）",
     "unbought.onPurchase": "購入に記録済みのため戻せません",
     ownedAlready: "所蔵あり",
     "entry.title": "タイトル",
@@ -386,6 +394,22 @@ export const LABELS = {
     "status.superseded": "旧版",
     "status.duplicate": "複本",
     "status.damaged": "破損本",
+    // The card editor (shop-card-edit, design Labels; the comps' placeholder).
+    "edit.title": "資料を編集",
+    "edit.heading": "編集",
+    "edit.status": "状態",
+    "edit.note": "メモ",
+    "edit.notePlaceholder": "メモを追加",
+    "edit.rating": "成人指定",
+    "edit.save": "保存",
+    "edit.confirm": "確認",
+    "edit.outOfCart": "カゴから出す",
+    "edit.inCartHint": "カゴから出してから変更できます",
+    "edit.ownedHint": "購入の記録で管理されています",
+    "edit.pendingHint": "未定（新刊）",
+    "edit.gone": "この資料は変更されたため保存できません",
+    "edit.noteLater": "同期後に編集できます",
+    "edit.unchecked": "未確認",
   },
   en: {
     appName: "漫画女神",
@@ -691,6 +715,12 @@ export const LABELS = {
     markBought: "Mark bought",
     unmarkBought: "Back to Want",
     "undoBar.done": "Marked bought",
+    "undoBar.status": "Status changed",
+    "undoBar.note": "Note changed",
+    "undoBar.rating": "Rating changed",
+    "undoBar.edited": "Changed",
+    undo: "Undo",
+    moved: "Set to {status} (shown in {place})",
     "unbought.onPurchase": "On a purchase: can't be put back",
     ownedAlready: "Owned",
     "entry.title": "Title",
@@ -752,6 +782,21 @@ export const LABELS = {
     "status.superseded": "Superseded",
     "status.duplicate": "Duplicate",
     "status.damaged": "Damaged",
+    "edit.title": "Edit item",
+    "edit.heading": "Edit",
+    "edit.status": "Status",
+    "edit.note": "Note",
+    "edit.notePlaceholder": "Add a note",
+    "edit.rating": "Rating",
+    "edit.save": "Save",
+    "edit.confirm": "Confirm",
+    "edit.outOfCart": "Take out of cart",
+    "edit.inCartHint": "Take it out of the cart to change this",
+    "edit.ownedHint": "Set by its purchase",
+    "edit.pendingHint": "Undecided (新刊)",
+    "edit.gone": "This copy has changed; it can't be saved",
+    "edit.noteLater": "Editable after the next sync",
+    "edit.unchecked": "Unchecked",
   },
 };
 
@@ -771,6 +816,23 @@ export function setLang(value) {
 // the table is visible rather than blank.
 export function t(key) {
   return LABELS[lang][key] ?? key;
+}
+
+// A refused compare-and-set's change, as 要確認 names it: 「買いたい →
+// カゴの中」 for a status write, 「メモ: A → B」 for a メモ (shop-card-edit
+// D7) and 「成人指定: 指定なし → 成人向け（性）」 for a 成人指定 (D8); and
+// the value it found, as {change, actual}. A missing value is —.
+export function changeText(kind, { from, to, actual }) {
+  const shown = (value) => (value == null || value === "" ? "—" : value);
+  if (kind === "note" || kind === "rating") {
+    const label = t(kind === "note" ? "edit.note" : "edit.rating");
+    return {
+      change: `${label}${t("colon")}${shown(from)} → ${shown(to)}`,
+      actual: shown(actual),
+    };
+  }
+  const status = (value) => (value == null ? "—" : t(`status.${value}`));
+  return { change: `${status(from)} → ${status(to)}`, actual: status(actual) };
 }
 
 // A datetime-local value (YYYY-MM-DDTHH:MM, seconds optional) as the 会計

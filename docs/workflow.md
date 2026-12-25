@@ -238,6 +238,12 @@ and scenarios, and reword any scenario the other change contradicts.
 (2026-12-22: till-safety and triage-robustness both modify "The app reopens on
 新刊 when it was shown last".)
 
+**Duplicate scenario headings after an archive.** An ADDED requirement's
+scenario may repeat a heading already in the main spec, which markdownlint
+refuses (MD024). After `openspec archive`, run `mise run check`; rename the new
+scenario in the main spec and the archived delta, and update the test docstrings
+that cite it (#542).
+
 ## Domain knowledge
 
 `docs/domain/` is the project's industry knowledge base and the source of truth
@@ -273,10 +279,15 @@ Read-only git commands are fine, but never run `git commit`, `git checkout`,
   (`feat(schema): …`).
 - **Finishing (overrides superpowers `finishing-a-development-branch`):**
   1. Squash or arrange the change's commits sensibly.
-  2. Rebase onto `main`.
+  2. Rebase onto `main`. A conflict in `app/shop/sw.js` is almost always
+     VERSION: don't resolve it by taking one side whole, since main's side drops
+     the branch's PRECACHE entries. Take the branch's file, then run
+     `mise run shop:version` (#541).
   3. Set a bookmark named `rei/<change-id>`.
   4. Push the bookmark and open its PR without asking. **Ask before** moving
-     `main` by hand.
+     `main` by hand. The hook `.claude/hooks/check-before-push.sh` runs
+     `mise run check` before any push from Claude and refuses the push while it
+     fails.
   5. Squash-merge the PR (`gh pr merge --squash`) as soon as CI passes, without
      asking. The OpenSpec gates still stop for the owner.
 
@@ -313,10 +324,13 @@ through `gh api` (REST), because `gh pr` and `gh issue` are refused.
 - **git replaces jj** where jj isn't installed, on the branch the session was
   given instead of a `rei/<change-id>` bookmark or a workspace. Everything else
   in [Version control](#version-control-jj) still holds.
-- **Tools.** mise may be missing (`npm install -g mise`), and may not be able to
-  fetch every pinned tool. Then set `MISE_AUTO_INSTALL=false` and
-  `MISE_TASK_RUN_AUTO_INSTALL=false`, and install the OpenSpec CLI with npm at
-  the version in `mise.toml`. Docker tests need `dockerd` started first.
+- **Tools.** The push hook needs `mise run check` to pass, so set the tools up
+  first. mise may be missing (`npm install -g mise`, then `mise trust`), and may
+  not be able to fetch every pinned tool. Then run
+  `mise settings set auto_install false` and
+  `mise settings set task.run_auto_install false`, and install the OpenSpec CLI
+  with npm and actionlint with `go install`, at the versions in `mise.toml`.
+  Docker tests need `dockerd` started first.
 - **CI is the authority.** Say which checks ran only there, and don't call a
   change verified until they pass.
 

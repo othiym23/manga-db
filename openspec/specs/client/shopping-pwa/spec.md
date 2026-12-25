@@ -3288,3 +3288,336 @@ at recording.
 - **WHEN** an opened purchase holds a copy loaded from Airtable with no status
   at recording
 - **THEN** its status line shows only the status now
+
+### Requirement: A 同人誌's cover is shown with it
+
+Wherever the app shows a 同人誌, it SHALL show the 同人誌's main cover (spec
+catalog/doujinshi) small beside it. This covers the market's 同人誌 cards,
+検索's 同人誌 matches, circle browsing's 同人誌, and the 会計 board's 同人誌
+lines. A 同人誌 with no main cover SHALL show no image and no placeholder. A tap
+on a cover shown clear SHALL show it full size, as a book's cover does. A
+同人誌 SHALL NOT show a 結合商標.
+
+#### Scenario: A market card shows its cover
+
+- **WHEN** the market lists a `want` 同人誌 that has a main cover
+- **THEN** its card shows the cover
+
+#### Scenario: Search and circle browsing show it
+
+- **WHEN** the owner finds the same 同人誌 by title in 検索, and then browses
+  its
+  サークル
+- **THEN** its 検索 match and its row under the サークル both show the cover
+
+#### Scenario: A board line shows its cover
+
+- **WHEN** a 同人誌 with a main cover is `in cart`
+- **THEN** its line on the 会計 board shows the cover
+
+#### Scenario: No cover, no placeholder
+
+- **WHEN** the market lists a 同人誌 with no cover
+- **THEN** its card shows no image and no placeholder
+
+#### Scenario: Full size on tap
+
+- **WHEN** the owner taps an All ages 同人誌's cover on its card
+- **THEN** the cover is shown full size
+
+### Requirement: 同人誌 covers are kept on the device
+
+At every sync the app SHALL save on the device the main cover of every 同人誌
+the snapshot holds, with the list's images, and those images SHALL be counted in
+the image line (requirement "Image saving is shown"). A saved cover SHALL be
+shown with no network. A saved cover SHALL be dropped only once no 同人誌 in the
+snapshot has it as its main cover and nothing else keeps it. A cover photo
+entered on this device SHALL be shown from the device as the 同人誌's cover
+until it is uploaded. This holds while its entry waits to be sent, and also
+after the entry is recorded and before the upload succeeds.
+
+#### Scenario: Offline at the venue
+
+- **WHEN** the app has synced online, and the owner then opens the market list
+  with no network
+- **THEN** each listed 同人誌 that has a main cover shows it
+
+#### Scenario: Counted in the image line
+
+- **WHEN** a sync finds two 同人誌 covers and three book images not yet saved
+- **THEN** the image line counts five images to save
+
+#### Scenario: Entered offline, shown at once
+
+- **WHEN** the owner enters a 同人誌 with a cover photo while there is no
+  network
+- **THEN** its card on the market list shows that photo as its cover
+
+#### Scenario: Recorded, upload still waiting
+
+- **WHEN** the entry is recorded but the photo's upload fails, and the snapshot
+  is refreshed
+- **THEN** the 同人誌's card, now the server's row, still shows the photo
+
+#### Scenario: Uploaded, then saved
+
+- **WHEN** the photo is uploaded and attached, and the next sync saves the
+  covers
+- **THEN** the card shows the stored cover, and the device holds no waiting
+  photo
+
+### Requirement: An adult 同人誌 cover is blurred until tapped
+
+A 同人誌 cover whose 成人指定 is 成人向け（性） or 成人向け（暴力） SHALL be
+shown blurred wherever the app shows it, including a photo waiting on the
+device. A tap on a blurred cover SHALL show that 同人誌's cover clear wherever
+it appears in the view on screen, and SHALL NOT show it full size. The cover
+SHALL be blurred again when the app goes to another view, when the list's preset
+changes, and when the app is next opened. Once clear, a tap SHALL show it full
+size. A cover with any other 成人指定 SHALL be shown clear. The blurred cover
+SHALL be a control that VoiceOver reads as 「表紙を表示」, and that reports
+whether the cover is shown.
+
+#### Scenario: Blurred on the market card
+
+- **WHEN** the market lists an R-18 同人誌 with a main cover
+- **THEN** its cover is blurred
+
+#### Scenario: A tap clears it until the view changes
+
+- **WHEN** the owner taps the blurred cover on its market card
+- **THEN** the tap shows the cover clear, not full size
+
+#### Scenario: Blurred again in another view
+
+- **WHEN** the owner has shown an R-18 cover clear on the market list, then
+  finds the same 同人誌 in 検索, or changes the preset and comes back to 即売会
+- **THEN** the cover is blurred again
+
+#### Scenario: Full size only once clear
+
+- **WHEN** the owner taps the cover that the first tap showed clear
+- **THEN** the cover is shown full size
+
+#### Scenario: Blurred again after reopening
+
+- **WHEN** the owner has shown an R-18 cover clear, and closes and reopens the
+  app
+- **THEN** the cover is blurred again
+
+#### Scenario: An all-ages cover is clear
+
+- **WHEN** the market lists an All ages 同人誌 with a main cover
+- **THEN** its cover is shown clear
+
+### Requirement: 検索's owned and add matches show a cover
+
+A 検索 match for an owned volume with no listed copy SHALL show the 体現形's
+main 書影 small on the left, else Amazon's image for a 978 ISBN, and its
+effective 結合商標 small on the right, as an owned scan result does. Each SHALL
+be read from the device when it is saved there, else from the network, without
+saving it. With neither, its place SHALL be empty, with no placeholder. A match
+for an add with an ISBN SHALL show Amazon's image for that ISBN as an add's card
+does (requirement "An add's cover, when shown, is never stored"): only while
+online, and never saved on the add's account.
+
+#### Scenario: Owned match, online
+
+- **WHEN** the owner searches, online, the title of an owned 体現形 that has a
+  main 書影 and whose シリーズ has a mark, and no copy of it is listed
+- **THEN** its match shows the cover on the left and the mark on the right
+
+#### Scenario: Owned match, offline, not saved
+
+- **WHEN** the same search is made with no network, and the device has neither
+  image saved
+- **THEN** the match shows no image and no placeholder, and its title and status
+  as online
+
+#### Scenario: Add match, online
+
+- **WHEN** the owner searches, online, the title of a queued add with a 978 ISBN
+- **THEN** its match shows Amazon's image for that ISBN
+
+#### Scenario: Add match, offline
+
+- **WHEN** the same search is made with no network
+- **THEN** no image request is made, and the match has no image
+
+### Requirement: A tap on a card opens its editor
+
+A tap on a copy's card SHALL open that copy's editor. This applies to a book
+copy's card on the shopping list, in 検索 and on a scan result, and to a 同人誌
+copy's card on the market list and in 検索. The editor SHALL show the card's
+title and identifiers as text, not as fields, and SHALL show each editable value
+as it stands on the device. A tap on the card's cover or mark SHALL still open
+the image full size. A tap on one of the card's buttons SHALL still do that
+button's action and SHALL NOT open the editor. A scroll that begins on a card
+SHALL NOT open it. Closing the editor without a change SHALL write nothing. The
+editor SHALL work offline.
+
+#### Scenario: A tap opens the editor
+
+- **WHEN** the owner taps the title of a `want` copy's card on the shopping list
+- **THEN** the copy's editor opens and shows its title, its status 買いたい and
+  its メモ
+
+#### Scenario: The cover still opens full size
+
+- **WHEN** the owner taps the cover on a copy's card
+- **THEN** the cover opens full size, and the editor does not open
+
+#### Scenario: The cart button keeps its action
+
+- **WHEN** the owner taps 「カゴに入れる」 on a card
+- **THEN** the copy goes in the cart, and the editor does not open
+
+#### Scenario: Closed without a change
+
+- **WHEN** the owner opens a card's editor and closes it without changing
+  anything
+- **THEN** no write is queued
+
+#### Scenario: The copy changes elsewhere while its editor is open
+
+- **WHEN** a sync, while a copy's editor is open, shows that the copy was bought
+  on another device
+- **THEN** the editor stays open, its 保存 is disabled, and it says that the
+  copy has changed and can't be saved
+
+### Requirement: The editor changes a copy's status
+
+The editor SHALL offer 買いたい (`want`), 購入保留中 (`queued`) and 調査中
+(`research`), and, for a book copy, 長期品切れ (`out of print`). Choosing one
+SHALL set the copy to that status only if the copy still has the status the card
+showed. The change SHALL show on the device at once and SHALL be sent through
+the write queue, online or offline. A copy whose status changed elsewhere SHALL
+be reported as needing attention, and SHALL NOT be changed.
+
+#### Scenario: Queued to want
+
+- **WHEN** the owner opens a `queued` copy's editor and chooses 買いたい
+- **THEN** the copy's status is `want` on the device at once, and on the server
+  once the write is sent
+
+#### Scenario: Changed offline
+
+- **WHEN** the owner, offline, changes a `want` copy to 購入保留中, and the
+  network returns
+- **THEN** the copy is `queued` on the server, and no write is waiting
+
+#### Scenario: A status changed elsewhere
+
+- **WHEN** the owner, offline, changes a `queued` copy to 買いたい, and the copy
+  is set to `purchased` elsewhere before the write is sent
+- **THEN** the copy stays `purchased`, and the write is listed as needing
+  attention
+
+#### Scenario: Out of print is for books
+
+- **WHEN** the owner opens a 同人誌 copy's editor
+- **THEN** 長期品切れ is not offered
+
+### Requirement: Some statuses are shown but not changed in the editor
+
+A copy that is `in cart`, `purchased`, or in any status other than `pending`,
+`want`, `queued`, `research` and, for a book, `out of print`, SHALL show its
+status in the editor without status choices. For a copy `in cart`, the editor
+SHALL say that the copy must be taken out of the cart first, and SHALL offer
+「カゴから出す」, which returns the copy to its status before the cart, as
+「カゴの中 ✓」 on its card does, and leaves the editor open with the status
+choices. The editor's other fields SHALL stay editable.
+
+#### Scenario: A copy in the cart
+
+- **WHEN** the owner opens the editor of a copy that is `in cart`
+- **THEN** the editor shows カゴの中 with no status choices and says to take it
+  out of the cart first, and its メモ can still be changed
+
+#### Scenario: Out of the cart from the editor
+
+- **WHEN** the owner opens the editor of a copy that was `queued` before it went
+  in the cart, and taps 「カゴから出す」
+- **THEN** the copy is `queued` again, and the editor stays open with the status
+  choices
+
+### Requirement: A discovered pending copy's status is a 新刊 decision
+
+For a `pending` copy, the editor SHALL offer only 買いたい, 購入保留中 and
+調査中: never 見送り, which stays in 新刊, nor 長期品切れ. For a `pending` copy
+that discovery found, choosing a status SHALL record the same decision that
+新刊 records for that choice. Afterwards 新刊 SHALL no longer list the copy,
+online or offline. For a `pending` copy that was not discovered (one loaded from
+Airtable), choosing a status SHALL change the status as for any other copy.
+
+#### Scenario: Decided from a scan result
+
+- **WHEN** the owner scans the ISBN of a discovered `pending` copy, opens its
+  editor and chooses 購入保留中
+- **THEN** the copy is `queued`, the decision is recorded as a 新刊 decision,
+  and 新刊 no longer lists it
+
+#### Scenario: A loaded pending copy
+
+- **WHEN** the owner opens the editor of a `pending` copy loaded from Airtable
+  and chooses 買いたい
+- **THEN** the copy's status is `want`
+
+### Requirement: The editor changes a copy's メモ
+
+The editor SHALL show the copy's note (メモ) in a text field that can be changed
+or cleared. Saving SHALL set the note only if it is still the text the editor
+showed. The change SHALL show on the device at once and SHALL be sent through
+the write queue, online or offline. A note changed elsewhere SHALL be reported
+as needing attention, and SHALL NOT be overwritten. A card SHALL show its copy's
+note in full when the note isn't empty.
+
+#### Scenario: A note is added
+
+- **WHEN** the owner opens a copy's editor, types 「初版帯付きを探す」 in メモ
+  and saves
+- **THEN** the copy's note is 「初版帯付きを探す」 on the server, and its card
+  shows it
+
+#### Scenario: A note is cleared
+
+- **WHEN** the owner clears a copy's メモ and saves
+- **THEN** the copy has no note, and its card shows none
+
+#### Scenario: A note changed elsewhere
+
+- **WHEN** the owner, offline, changes a copy's メモ, and the note is changed
+  elsewhere before the write is sent
+- **THEN** the note changed elsewhere is kept, and the write is listed as
+  needing attention
+
+### Requirement: The editor changes a 同人誌's 成人指定
+
+A 同人誌 copy's editor SHALL offer the 同人誌's 成人指定, with the values that
+the 同人誌 entry form offers. Choosing one SHALL set it only if the 同人誌 still
+has the value the editor showed. The change SHALL be sent through the write
+queue, online or offline, and SHALL clear the 同人誌's "unchecked" mark. The
+cover's blur on every view SHALL follow the new value as soon as it is chosen. A
+value changed elsewhere SHALL be reported as needing attention, and SHALL NOT be
+overwritten.
+
+#### Scenario: Marked adult
+
+- **WHEN** the owner opens the editor of a 同人誌 copy whose 成人指定 is
+  指定なし (shown as All ages), and chooses 成人向け（性） (shown as R-18)
+- **THEN** the 同人誌's 成人指定 is 成人向け（性） and no longer unchecked, and
+  its cover is blurred on the market list at once
+
+### Requirement: A card that leaves its list says where it went
+
+When an edit means a copy no longer belongs on the list on screen, its card
+SHALL leave the list, and the app SHALL announce the new status and where the
+copy can be found. For example, a 同人誌 set to 購入保留中 leaves the market
+list.
+
+#### Scenario: A 同人誌 set to queued leaves the market
+
+- **WHEN** the owner, on the market list, sets a `want` 同人誌 copy to
+  購入保留中
+- **THEN** its card leaves the market list, and the app announces
+  「購入保留中にしました（検索で表示されます）」
