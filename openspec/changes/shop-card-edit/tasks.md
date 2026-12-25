@@ -6,7 +6,8 @@ One item per plan task (`plan.md`).
 
 - [x] 1.1 Gate 1: owner approves the proposal and spec delta (2026-12-24)
 - [x] 1.2 Gate 2: owner approves the design (2026-12-24)
-- [ ] 1.3 Gate 3: owner approves the plan and this list
+- [x] 1.3 Gate 3: owner approves the plan and this list (2026-12-24, with three
+      fixes)
 
 ## 2. Implementation (red first)
 
@@ -23,5 +24,6 @@ One item per plan task (`plan.md`).
 - [ ] 3.1 Checks, check:stack, the scenario → test table and the #423 labels
       (plan Task 7)
 - [ ] 3.2 Deployed to euterpe (`deploy:sync`), smoke passes
-- [ ] 3.3 Gate 4 on the iPhone
+- [ ] 3.3 Gate 4 on the iPhone, including: メモ focused, 保存 visible above the
+      keyboard
 - [ ] 3.4 Archive with `/opsx:archive`

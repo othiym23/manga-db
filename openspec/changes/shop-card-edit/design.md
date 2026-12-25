@@ -57,10 +57,14 @@ and sometimes on the iPad split.
 
 **D1. One `<dialog id="edit-sheet">`.** It holds one form, reused for every
 card, and is opened with `showModal()`. The header row is キャンセル (start),
-then the title (`著作の優先タイトル` + 巻次, or the 同人誌's title),
-then 保存 (end, primary) (R2). With the keyboard up for メモ, the buttons stay
-above it. Below the header:
+then the fixed short title 「編集」 / "Edit", then 保存 (end, primary) (R2). A
+real title there would be cut off at 320 px, against "every value in full" (Gate
+3 fix 1). With the keyboard up for メモ, the buttons stay above it. Below the
+header:
 
+- the full title (`著作の優先タイトル` + 巻次, or the 同人誌's title) as the
+  first line, wrapping as needed, which also names the dialog
+  (`aria-labelledby`);
 - the card's identifiers as text: 出版社, シリーズ, ISBN (or the 同人誌's
   circles and event);
 - the status section;
@@ -68,8 +72,10 @@ above it. Below the header:
 - for a 同人誌, the 成人指定 section.
 
 On a phone the sheet runs full width from the bottom, and is no taller than the
-visual viewport. On the iPad split it is centred, at most 480 px wide. Escape
-and
+visual viewport: its height is set from `visualViewport.height` (and updated on
+the viewport's `resize`), not from `vh`, so the on-screen keyboard shrinks it
+and the header stays visible (Gate 3 fix 3). On the iPad split it is centred, at
+most 480 px wide. Escape and
 キャンセル close it without writing.
 
 **D2. Status as a list of rows, not segmented buttons (R1).** At 320 px, four
@@ -219,12 +225,14 @@ clears the unchecked mark on the server.
 - **A reveal:** a cover the owner tapped clear stays clear for the session. The
   reveal set (lists.js) is keyed by 同人誌 id, and the change doesn't touch it.
 
-**D9. Undo.** After 保存, the undo bar (undo-bar)
-shows 「状態を変更しました」 with a 「元に戻す」 button for 8 s, held while
-focused or pressed, as today. Its undo queues the reverse writes: `status` from
-the new value back to the old one, `note` likewise, and `rating` likewise. Each
-is a compare-and-set, so an undo after a change elsewhere goes to 要確認 like
-any other write.
+**D9. Undo.** After 保存, the undo bar (undo-bar) names what changed (Gate 3 fix
+2): 「状態を変更しました」, 「メモを変更しました」 or
+「成人指定を変更しました」 when one field changed, and 「変更しました」 when
+more than one did. Its 「元に戻す」 button shows for 8 s, held while focused or
+pressed, as today, and undoes everything that save did. Its undo queues the
+reverse writes: `status` from the new value back to the old one, `note`
+likewise, and `rating` likewise. Each is a compare-and-set, so an undo after a
+change elsewhere goes to 要確認 like any other write.
 
 - **Generalised bar:** the bar's button and label become per-use. Undo-bought
   keeps 「買いたいに戻す」, and its scenarios don't change.
@@ -252,7 +260,9 @@ goes to 要確認 through the compare-and-set. If a refresh removes the copy fro
 every source while the sheet is open (bought elsewhere, dismissed, deleted):
 
 - the sheet stays open, and 保存 is disabled;
-- a line 「この資料は他の端末で変更されました」 explains why;
+- a line 「この資料は変更されたため保存できません」 explains why. It covers a
+  change on another device and one in another tab of this device (Gate 3, small
+  point);
 - キャンセル closes it.
 
 The check runs after each snapshot refresh, while the sheet is open.
@@ -290,23 +300,28 @@ match, and Gate 2 approves both:
 
 ## Labels (new i18n keys, ja / en)
 
-| Key                            | ja                                 | en                                      |
-| ------------------------------ | ---------------------------------- | --------------------------------------- |
-| `edit.title` (accessible name) | 資料を編集                         | Edit item                               |
-| `edit.status`                  | 状態                               | Status                                  |
-| `edit.note`                    | メモ                               | Note                                    |
-| `edit.rating`                  | 成人指定                           | Rating                                  |
-| `edit.save`                    | 保存                               | Save                                    |
-| `edit.outOfCart`               | カゴから出す                       | Take out of cart                        |
-| `edit.inCartHint`              | カゴから出してから変更できます     | Take it out of the cart to change this  |
-| `edit.ownedHint`               | 購入の記録で管理されています       | Set by its purchase                     |
-| `edit.pendingHint`             | 未定（新刊）                       | Undecided (新刊)                        |
-| `edit.gone`                    | この資料は他の端末で変更されました | This item was changed on another device |
-| `edit.noteLater`               | 同期後に編集できます               | Editable after the next sync            |
-| `edit.unchecked`               | 未確認                             | Unchecked                               |
-| `undoBar.edited`               | 状態を変更しました                 | Changed                                 |
-| `undo`                         | 元に戻す                           | Undo                                    |
-| `moved.*`                      | 〜にしました（…で表示されます）    | Set to … (shown in …)                   |
+| Key                            | ja                                     | en                                       |
+| ------------------------------ | -------------------------------------- | ---------------------------------------- |
+| `edit.title` (accessible name) | 資料を編集                             | Edit item                                |
+| `edit.status`                  | 状態                                   | Status                                   |
+| `edit.note`                    | メモ                                   | Note                                     |
+| `edit.rating`                  | 成人指定                               | Rating                                   |
+| `edit.save`                    | 保存                                   | Save                                     |
+| `edit.confirm`                 | 確認                                   | Confirm                                  |
+| `edit.heading`                 | 編集                                   | Edit                                     |
+| `edit.outOfCart`               | カゴから出す                           | Take out of cart                         |
+| `edit.inCartHint`              | カゴから出してから変更できます         | Take it out of the cart to change this   |
+| `edit.ownedHint`               | 購入の記録で管理されています           | Set by its purchase                      |
+| `edit.pendingHint`             | 未定（新刊）                           | Undecided (新刊)                         |
+| `edit.gone`                    | この資料は変更されたため保存できません | This copy has changed; it can't be saved |
+| `edit.noteLater`               | 同期後に編集できます                   | Editable after the next sync             |
+| `edit.unchecked`               | 未確認                                 | Unchecked                                |
+| `undoBar.status`               | 状態を変更しました                     | Status changed                           |
+| `undoBar.note`                 | メモを変更しました                     | Note changed                             |
+| `undoBar.rating`               | 成人指定を変更しました                 | Rating changed                           |
+| `undoBar.edited`               | 変更しました                           | Changed                                  |
+| `undo`                         | 元に戻す                               | Undo                                     |
+| `moved.*`                      | 〜にしました（…で表示されます）        | Set to … (shown in …)                    |
 
 Status names reuse `status.*`. キャンセル reuses `cancel`. The new keys are
 listed for #423.
@@ -329,6 +344,20 @@ listed for #423.
   pending Claude Design's drawings.
 - **The CSS for rows** (radio inputs styled as rows), within D2.
 - **The status × preset table** for D10's wording, from lists.js's presets.
+
+## Gate 3 changes (owner and Claude Design, 2026-12-24)
+
+- **Fix 1:** the header's title is 「編集」; the full title is the first line
+  below it (D1).
+- **Fix 2:** the undo bar names what changed (D9).
+- **Fix 3:** the sheet's height follows `visualViewport`; the keyboard test
+  shrinks the viewport itself, and Gate 4 checks it on the iPhone (D1; plan Task
+  4; tasks.md 3.3).
+- **Small points (my calls):**
+  - With an unchecked 成人指定 and nothing else changed, 保存 reads
+    「確認」 / "Confirm".
+  - Task 2 adds a 320 px English check and a dark-mode check of the greyed rows.
+  - The "gone" line reads 「この資料は変更されたため保存できません」 (D11).
 
 ## Questions for the owner (Gate 2)
 

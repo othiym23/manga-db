@@ -41,7 +41,7 @@ editor SHALL work offline.
 - **WHEN** a sync, while a copy's editor is open, shows that the copy was bought
   on another device
 - **THEN** the editor stays open, its 保存 is disabled, and it says that the
-  copy was changed on another device
+  copy has changed and can't be saved
 
 ### Requirement: The editor changes a copy's status
 

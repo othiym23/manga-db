@@ -63,8 +63,11 @@ D4a, D4b, and the Gate 2 answers).
 4. **Undo after the copy changed elsewhere:** the reverse write goes to 要確認,
    and the copy keeps the other device's value. Pinned in Task 6.
 5. **The keyboard over the sheet on an iPhone:** 保存 stays visible with メモ
-   focused. Pinned in Task 4, by asserting the header is inside the visual
-   viewport after focusing メモ at 390×844.
+   focused. WebKit under Playwright has no on-screen keyboard, so Task 4's test
+   shrinks the viewport itself (390×844, focus メモ, then resize to 390×500) and
+   asserts 保存 is still inside `visualViewport`; the sheet sizes itself from
+   `visualViewport`, not `vh`. Only the iPhone can confirm it: Gate 4 (tasks.md
+   3.3) checks it there.
 
 ---
 
@@ -128,7 +131,9 @@ D4a, D4b, and the Gate 2 answers).
 
 - Modify: `app/shop/index.html`. Add
   `<dialog id="edit-sheet" aria-labelledby="edit-sheet-title">`, with a header
-  (キャンセル, title, 保存), an identifiers block, a status `<fieldset>`, a メモ
+  (キャンセル, the fixed heading 「編集」, 保存), then the full title as the
+  first line of the body (`#edit-sheet-title`, wrapping), an identifiers block,
+  a status `<fieldset>`, a メモ
   `<textarea>`, and a
   成人指定 `<fieldset>` (hidden for books).
 - Create: `app/shop/edit.js`.
@@ -156,7 +161,12 @@ D4a, D4b, and the Gate 2 answers).
       `c.queued`:
   - A tap on a1's title opens `#edit-sheet` showing 買いたい checked, and no
     write is queued after キャンセル (`_pending` is 0). Scenarios: A tap opens
-    the editor; Closed without a change.
+    the editor; Closed without a change. The header reads 「編集」, and the full
+    title is the body's first line.
+  - At 320 px in English, on a copy in the cart: no row or reason line ("Take it
+    out of the cart to change this") overflows the sheet (each element's
+    `scrollWidth` ≤ its `clientWidth`). In dark mode, the greyed row's text and
+    its background differ (Gate 3, small points).
   - A tap on a1's cover opens `#full`, not the sheet (The cover still opens full
     size).
   - A tap on 「カゴに入れる」 puts it in the cart and opens no sheet (The cart
@@ -219,8 +229,9 @@ the tests.
   - Offline, type 「A」 and tap 保存. In SQL, set notes to 「B」, then go
     online. `notes` is 「B」, and 要確認 lists the note write (A note changed
     elsewhere).
-  - At viewport 390×844, focus メモ. The header's 保存 is inside
-    `visualViewport` (Review Focus 5).
+  - At viewport 390×844, focus メモ, then resize the page to 390×500. The
+    header's 保存 is inside `visualViewport`, and the sheet is no taller than it
+    (Review Focus 5). Red check: size the sheet from `vh` instead.
 - [ ] **Step 2:** fails. **Step 3:** implement D7 and D12. **Step 4:** passes.
       Commit `shop-card-edit: メモ (plan Task 4)`.
 
@@ -239,7 +250,8 @@ entry form loads, labelled by `informal_name` in `drawRating`'s order, plus
     adult).
   - A second 同人誌, unchecked: tap 保存 with no change. It leaves
     `同人誌_成人指定_未確認`, and 成人指定 is unchanged.
-- [ ] **Step 2:** fails. **Step 3:** implement D8 and the Gate 2 confirm rule:
+- [ ] **Step 2:** fails. **Step 3:** implement D8 and the Gate 2 confirm rule
+      (保存 reads 「確認」 while only the unchecked rating would be written):
       when unchanged but unchecked, the `rating` write has from = to. **Step
       4:** passes. Commit `shop-card-edit: 成人指定 (plan Task 5)`.
 
@@ -254,6 +266,9 @@ undo-bought passes its own), `app/shop/edit.js`, `app/shop/lists.js` (the status
     The card leaves the market, and the undo bar's status reads
     「購入保留中にしました（検索で表示されます）」 (A 同人誌 set to queued
     leaves the market).
+  - A save that changes only a1's メモ shows 「メモを変更しました」; one that
+    changes its status and メモ shows 「変更しました」, and 「元に戻す」 undoes
+    both (D9, Gate 3 fix 2).
   - Tap 「元に戻す」: the copy is `want` and back on the market.
   - In 検索, find that 同人誌 again (after setting it queued once more), and
     open and change it from its `li` (design D4a).
@@ -264,7 +279,7 @@ undo-bought passes its own), `app/shop/edit.js`, `app/shop/lists.js` (the status
 - [ ] **Step 2: Write the failing stack test `test_card_editor_copy_gone`:**
       open a1's sheet, set a1 to `purchased` in SQL, and trigger a sync. The
       sheet stays open, 保存 is disabled,
-      and 「この資料は他の端末で変更されました」
+      and 「この資料は変更されたため保存できません」
       shows (The copy changes elsewhere while its editor is open).
 - [ ] **Step 3:** they fail. **Step 4:** implement D9, D10 and D11. **Step 5:**
       they pass, and `-k undo` passes. Commit
