@@ -2697,11 +2697,15 @@ def test_card_editor_rating(stack, world, doujinshi, shop_signed_in):
     expect(all_ages).to_have_attribute("aria-pressed", "true")
     expect(save).to_be_enabled()
     expect(save).to_have_text("確認")
-    # Marked adult: R-18 chosen, 保存 reads 保存, and the cover blurs at once.
+    thumb = sheet.locator(".who img.cover")
+    expect(thumb).not_to_have_class(re.compile(r"\bblurred\b"))
+    # Marked adult: R-18 chosen, 保存 reads 保存, and the cover blurs at once,
+    # the sheet's thumbnail as soon as it is chosen.
     r18.click()
     expect(r18).to_have_attribute("aria-pressed", "true")
     expect(all_ages).to_have_attribute("aria-pressed", "false")
     expect(save).to_have_text("保存")
+    expect(thumb).to_have_class(re.compile(r"\bblurred\b"))
     save.click()
     expect(sheet).to_be_hidden()
     expect(
@@ -2782,9 +2786,32 @@ def test_card_editor_pending(stack, world, no_candidates, shop_signed_in):
                 "SELECT decision FROM candidate_decision WHERE copy_id = %s", (found,)
             ).fetchall()
         assert decisions == [("queued",)], decisions
-        # A decision has no undo (design D9).
-        expect(page.locator("#undo-bar").get_by_text("元に戻す")).to_be_hidden()
+        # A decision has no undo (design D9): the bar only says the new
+        # status and where the copy is shown (D10).
+        bar = page.locator("#undo-bar")
+        expect(bar.locator('[role="status"] .done')).to_have_text(
+            "購入保留中にしました（古本屋で表示されます）"
+        )
+        expect(bar.get_by_text("元に戻す")).to_be_hidden()
         assert refusals == [], refusals
+        # Decided elsewhere while its sheet is open: 要確認 says so as 新刊
+        # does (pending_status's attention wording).
+        moved_isbn = _isbn13("978400000093")
+        moved = add_candidate(stack, "93", moved_isbn)
+        _type_isbn(page, moved_isbn)  # still on the scan view
+        result.locator(f'article.card[data-copy-id="{moved}"] .title').click()
+        expect(sheet).to_be_visible()
+        with psycopg.connect(stack["dsn"]) as conn:
+            conn.execute(
+                "UPDATE 個別資料 SET status = 'research' WHERE id = %s", (moved,)
+            )
+        _status_row(page, "want").check()
+        sheet.locator("button.save").click()
+        expect(sheet).to_be_hidden()
+        handled = page.locator('#attention li[data-kind="pending_status"]')
+        expect(handled).to_contain_text(
+            f"{TRIAGE_TITLE} 93: 他で処理済み（現在 調査中）"
+        )
         _open_triage(page)
         expect(_candidate_card(page, found)).to_have_count(0)
         # A loaded pending copy, from 検索.
@@ -2818,7 +2845,9 @@ def test_card_editor_pending(stack, world, no_candidates, shop_signed_in):
         assert any("is not a discovery candidate" in body for body in refusals), (
             refusals
         )
-        expect(page.locator("#attention li")).to_have_count(0)
+        # Only the decision made elsewhere waits in 要確認.
+        expect(page.locator("#attention li")).to_have_count(1)
+        expect(handled).to_have_count(1)
         with psycopg.connect(stack["dsn"]) as conn:
             (count,) = conn.execute(
                 "SELECT count(*) FROM candidate_decision WHERE copy_id = %s", (loaded,)
@@ -2826,6 +2855,131 @@ def test_card_editor_pending(stack, world, no_candidates, shop_signed_in):
         assert count == 0
     finally:
         _unmark_loaded(stack)
+
+
+def _undo_bar(page):
+    """The undo bar, its status's announcement (the `.done` line) and its
+    「元に戻す」 button (shop-card-edit D9, D10)."""
+    bar = page.locator("#undo-bar")
+    return (
+        bar,
+        bar.locator('[role="status"] .done'),
+        bar.get_by_role("button", name="元に戻す", exact=True),
+    )
+
+
+def test_card_editor_leaves_list(stack, world, doujinshi, shop_signed_in):
+    """Scenario (client/shopping-pwa: A card that leaves its list says where
+    it went) A 同人誌 set to queued leaves the market; then 「元に戻す」
+    returns it, and 検索 finds it and opens its editor from its row (D4a).
+    Also D9 (Gate 3 fix 2): the bar names what changed (メモ alone; status
+    and メモ together, both undone), and an undo after a change elsewhere is
+    a compare-and-set listed in 要確認 (Review Focus 4)."""
+    page = shop_signed_in
+    _fresh(page)
+    sheet = _sheet(page)
+    save = sheet.locator("button.save")
+    bar, said, undo = _undo_bar(page)
+    want, a1 = doujinshi["want"], world["a1"]
+    note = page.locator("#edit-note")
+    # A 同人誌 set to queued leaves the market, and the bar says where it is.
+    _preset(page, "market")
+    card = _card(page, want)
+    card.locator(".title").click()
+    expect(sheet).to_be_visible()
+    _status_row(page, "queued").check()
+    save.click()
+    expect(sheet).to_be_hidden()
+    expect(card).to_have_count(0)
+    expect(bar).to_be_visible()
+    expect(said).to_have_text("購入保留中にしました（検索で表示されます）")
+    # 「元に戻す」: want again, and back on the market.
+    undo.click()
+    expect(bar).to_be_hidden()
+    expect(card).to_be_visible()
+    _await_status(page, stack, want, "want")
+    # Queued once more, then found in 検索 and changed from its row.
+    card.locator(".title").click()
+    _status_row(page, "queued").check()
+    save.click()
+    expect(card).to_have_count(0)
+    _await_status(page, stack, want, "queued")
+    _open_search(page)
+    page.fill("#search-input", DOUJINSHI_WANT)
+    row = page.locator(f'#search-results li[data-edit-copy="{want}"]')
+    row.locator(".title").click()
+    expect(sheet).to_be_visible()
+    expect(_status_row(page, "queued")).to_be_checked()
+    _status_row(page, "want").check()
+    save.click()
+    expect(sheet).to_be_hidden()
+    _await_status(page, stack, want, "want")
+    # メモ alone: 「メモを変更しました」.
+    _from_menu(page, '[data-menu="list"]')
+    _preset(page, "used")
+    a1_card = _card(page, a1)
+    a1_card.locator(".title").click()
+    note.fill("A")
+    save.click()
+    expect(said).to_have_text("メモを変更しました")
+    expect(undo).to_be_visible()
+    _await_notes(page, stack, a1, "A")
+    # Status and メモ: 「変更しました」, and 「元に戻す」 undoes both.
+    a1_card.locator(".title").click()
+    _status_row(page, "research").check()
+    note.fill("B")
+    save.click()
+    expect(said).to_have_text("変更しました")
+    undo.click()
+    expect(bar).to_be_hidden()
+    _await_status(page, stack, a1, "want")
+    _await_notes(page, stack, a1, "A")
+    # Undo after a change elsewhere: the reverse write finds `purchased`, so
+    # a1 stays purchased and 要確認 lists it. Focus holds the bar meanwhile.
+    _sync_idle(page)
+    a1_card.locator(".title").click()
+    _status_row(page, "queued").check()
+    save.click()
+    expect(said).to_have_text("状態を変更しました")
+    undo.focus()
+    _await_status(page, stack, a1, "queued")
+    _sync_idle(page)
+    with psycopg.connect(stack["dsn"]) as conn:
+        conn.execute("UPDATE 個別資料 SET status = 'purchased' WHERE id = %s", (a1,))
+    undo.click()
+    item = page.locator("#attention li", has_text=f"{TITLE}A")
+    expect(item).to_contain_text("購入保留中 → 買いたい")
+    expect(item).to_contain_text("購入済み")
+    assert _status(stack, a1) == "purchased"
+    expect(_pending(page)).to_have_text("0")
+
+
+def test_card_editor_copy_gone(stack, world, shop_signed_in):
+    """Scenario (client/shopping-pwa: A tap on a card opens its editor) The
+    copy changes elsewhere while its editor is open: bought elsewhere, then a
+    sync; the sheet stays open, 保存 is disabled, and a line says why (D11)."""
+    page = shop_signed_in
+    _fresh(page)
+    a1 = world["a1"]
+    sheet = _sheet(page)
+    save = sheet.locator("button.save")
+    gone = sheet.locator(".gone")
+    _sync_idle(page)
+    _card(page, a1).locator(".title").click()
+    expect(sheet).to_be_visible()
+    expect(gone).to_be_hidden()
+    _status_row(page, "queued").check()
+    expect(save).to_be_enabled()
+    with psycopg.connect(stack["dsn"]) as conn:
+        conn.execute("UPDATE 個別資料 SET status = 'purchased' WHERE id = %s", (a1,))
+    page.evaluate("() => window.dispatchEvent(new Event('online'))")
+    expect(gone).to_have_text("この資料は変更されたため保存できません")
+    expect(gone).to_be_visible()
+    expect(save).to_be_disabled()
+    expect(sheet).to_be_visible()
+    sheet.locator("button.cancel").click()
+    expect(sheet).to_be_hidden()
+    expect(_pending(page)).to_have_text("0")
 
 
 def test_cart_undo_restores_status(stack, world, shop_signed_in):

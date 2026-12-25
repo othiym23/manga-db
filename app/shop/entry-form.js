@@ -11,11 +11,11 @@
 // adult, and queued with the entry (kind `doujinshi_cover`).
 import { snapshot } from "./cache.js";
 import {
+  byRatingOrder,
   dateChoice,
   defaultStatus,
   entryPayload,
   findDuplicate,
-  byRatingOrder,
   isAdult,
   iterationOf,
   kanaReading,

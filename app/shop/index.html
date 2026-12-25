@@ -856,8 +856,9 @@
     </button>
 
     <!-- The undo bar (undo-bar D1, D5, D6): after 「購入済みにする」 on a
-         market card, bottom left beside the scan button, for 8 s. app.js
-         writes the status (and the title, for VoiceOver only). -->
+         market card, or the card editor's 保存 (shop-card-edit D9, D10),
+         bottom left beside the scan button, for 8 s. app.js writes the
+         status (and the title, for VoiceOver only) and the button per use. -->
     <div id="undo-bar" hidden>
       <p role="status" aria-live="polite"></p>
       <button type="button" class="unbought" data-i18n="unmarkBought">
@@ -1103,6 +1104,8 @@
           </button>
         </div>
         <div class="scroll">
+          <!-- Shown when a sync removes the copy while the sheet is open (D11). -->
+          <p class="gone" data-i18n="edit.gone" hidden>この資料は変更されたため保存できません</p>
           <div class="who">
             <div class="text">
               <p class="title" id="edit-sheet-title"></p>

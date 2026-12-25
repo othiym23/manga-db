@@ -2,16 +2,19 @@
 // editor, The editor changes a copy's status, Some statuses are shown but
 // not changed in the editor, A discovered pending copy's status is a 新刊
 // decision, The editor changes a copy's メモ, The editor changes a 同人誌's
-// 成人指定; change shop-card-edit, design D1–D8). One <dialog id="edit-sheet">, reused for every card: the full
-// title and the card's identifiers as text, the status as rows of radio
-// inputs, メモ and a 同人誌's 成人指定. Nothing is written until 保存, which
-// queues one write per changed field through the outbox, so the editor works
-// offline. Text is written with textContent only.
+// 成人指定, A card that leaves its list says where it went; change
+// shop-card-edit, design D1–D11). One <dialog id="edit-sheet">, reused for
+// every card: the full title and the card's identifiers as text, the status
+// as rows of radio inputs, メモ and a 同人誌's 成人指定. Nothing is written
+// until 保存, which queues one write per changed field through the outbox,
+// so the editor works offline, and then shows the undo bar (D9, D10). Text
+// is written with textContent only.
 import { snapshot } from "./cache.js";
 import { labelOf, toggleCart } from "./cart.js";
-import { byRatingOrder } from "./entry.js";
+import { byRatingOrder, isAdult } from "./entry.js";
 import { applyLabels, t } from "./i18n.js";
-import { issueCode, titleNodes } from "./lists.js";
+import { isRevealed, issueCode, shownIn, titleNodes } from "./lists.js";
+import { fillLabel } from "./receipt.js";
 import { resultCopy } from "./scan.js";
 import {
   addLocalCopy,
@@ -42,15 +45,17 @@ const editable = (status, book) =>
   OFFERED.includes(status) || status === PENDING || (book && status === OUT_OF_PRINT);
 
 // What the app gives the editor (initEditor): `refresh`, which redraws the
-// list and the results from the device's rows after a write, and `send`, a
-// sync pass.
-let hooks = { refresh: async () => {}, send: () => {} };
+// list and the results from the device's rows after a write; `send`, a sync
+// pass; and `saved`, which shows the undo bar after 保存 with
+// {title, label | labelKey, undo} (D9, D10).
+let hooks = { refresh: async () => {}, send: () => {}, saved: () => {} };
 
 // The open editor: {id, row, source, book, opened: {status, note, rating},
-// ratings, unchecked, return: {root, selector}}, or null when closed.
+// ratings, unchecked, gone, return: {root, selector}}, or null when closed.
 // `opened` holds the values the sheet opened with, which 保存 compares
 // against (D3, D11); for a 同人誌, `ratings` are the 成人指定 offered (D8)
-// and `unchecked` whether its 成人指定 is still marked unchecked.
+// and `unchecked` whether its 成人指定 is still marked unchecked; `gone`,
+// whether a refresh has removed the copy from every source (D11).
 let state = null;
 let opening = false;
 
@@ -83,8 +88,8 @@ function line(className, text) {
 
 // The card's identifiers, as text (D1): a book's 出版社 and シリーズ, then its
 // ISBN (a magazine issue's 491 code); a 同人誌's circles, then its event. The
-// cover, when the card drew one, as a thumbnail before them, blurred when the
-// card's is (Claude Design's comps).
+// cover, when the card drew one, as a thumbnail before them (Claude Design's
+// comps), blurred by drawThumbBlur.
 function drawWho(row, book, opener) {
   const who = $("#edit-sheet .who");
   const text = who.querySelector(".text");
@@ -108,10 +113,20 @@ function drawWho(row, book, opener) {
     img.className = "cover";
     img.src = cover.src;
     img.alt = "";
-    const blur = cover.closest("button.cover-blur");
-    if (blur?.getAttribute("aria-pressed") === "false") img.classList.add("blurred");
     who.prepend(img);
   }
+}
+
+// The thumbnail's blur follows the 成人指定 chosen in the sheet at once
+// (spec: the cover's blur on every view follows the new value as soon as it
+// is chosen), except on a cover a tap has shown clear this session (D5). A
+// book's never blurs.
+function drawThumbBlur() {
+  const img = $("#edit-sheet .who img.cover");
+  if (!img) return;
+  const id = state.row["同人誌_id"];
+  const adult = !state.book && !isRevealed(id) && isAdult(chosenRating(), state.ratings);
+  img.classList.toggle("blurred", adult);
 }
 
 // One status row: a radio input drawn as a 44 px row, with a check on the
@@ -249,7 +264,7 @@ function refreshSave() {
   const found = changes();
   const keys = Object.keys(found);
   const button = $("#edit-sheet button.save");
-  button.disabled = keys.length === 0;
+  button.disabled = keys.length === 0 || state?.gone === true;
   const confirm = keys.length === 1 && state && found.rating === state.opened.rating;
   const key = confirm ? "edit.confirm" : "edit.save";
   if (button.dataset.i18n === key) return;
@@ -309,9 +324,11 @@ export async function openEditor(copyId, { from = null } = {}) {
       },
       ratings,
       unchecked,
+      gone: false,
       return: returnPlace(from),
     };
     applyLabels(dialog);
+    $("#edit-sheet .gone").hidden = true;
     drawTitle(row);
     drawWho(row, book, from);
     drawStatus();
@@ -322,6 +339,7 @@ export async function openEditor(copyId, { from = null } = {}) {
     note.readOnly = !noteEditable();
     $("#edit-sheet fieldset.note .later").hidden = noteEditable();
     drawRating();
+    drawThumbBlur();
     refreshSave();
     fitViewport();
     window.visualViewport?.addEventListener("resize", fitViewport);
@@ -351,8 +369,8 @@ export async function openEditor(copyId, { from = null } = {}) {
 // un-blur at the redraw.
 async function save() {
   const { status, note, rating } = changes();
-  if (status === undefined && note === undefined && rating === undefined) return false;
-  const { id, row } = state;
+  if (status === undefined && note === undefined && rating === undefined) return null;
+  const { id, row, opened } = state;
   const label = labelOf(row);
   const items = [];
   const applies = [];
@@ -395,7 +413,93 @@ async function save() {
     applies.push((tx) => setLocalRating(tx, doujinshiId, rating, informal));
   }
   await enqueueAll(items, (tx, entries) => applies.forEach((apply, i) => apply(tx, entries[i])));
-  return true;
+  // What the save changed, for the undo bar (D9): a 成人指定 only confirmed
+  // (from = to) changed nothing, and has nothing to undo.
+  const changed = {};
+  if (status !== undefined) changed.status = { from: opened.status, to: status };
+  if (note !== undefined) changed.note = { from: opened.note, to: note };
+  if (rating !== undefined && rating !== opened.rating) {
+    changed.rating = { from: opened.rating, to: rating };
+  }
+  return {
+    id,
+    row,
+    label,
+    book: state.book,
+    ratings: state.ratings,
+    changed,
+    decided: status !== undefined && opened.status === PENDING,
+  };
+}
+
+// 「元に戻す」 (D9): the reverse of each write the save queued, each a
+// compare-and-set from the saved value back to the opened one, so an undo
+// after a change elsewhere goes to 要確認 like any other write. Applied on
+// the device at once, in one outbox transaction; then the views redraw and
+// a sync pass sends them.
+async function undoSave({ id, row, label, ratings, changed }) {
+  const items = [];
+  const applies = [];
+  if (changed.status) {
+    const { from, to } = changed.status;
+    items.push({ kind: "status", payload: { id, from: to, to: from, label } });
+    applies.push((tx) => setLocalStatus(tx, id, from));
+  }
+  if (changed.note) {
+    const { from, to } = changed.note;
+    items.push({ kind: "note", payload: { id, from: to, to: from }, meta: { label } });
+    applies.push((tx) => setLocalNote(tx, id, from));
+  }
+  if (changed.rating) {
+    const { from, to } = changed.rating;
+    const doujinshiId = row["同人誌_id"];
+    const informal = ratings.find((r) => r.name === from)?.informal_name;
+    items.push({
+      kind: "rating",
+      payload: { doujinshi_id: doujinshiId, from: to, to: from, label },
+      meta: { label, informal },
+    });
+    applies.push((tx) => setLocalRating(tx, doujinshiId, from, informal));
+  }
+  await enqueueAll(items, (tx) => applies.forEach((apply) => apply(tx)));
+}
+
+// The undo bar after 保存 (D9, D10), or nothing when the save only
+// confirmed a 成人指定. A card that left the list on screen, or a 新刊
+// decision, is announced with its new status and where it is shown;
+// otherwise the bar names what changed: one field, or 「変更しました」 for
+// more. A decision has no undo (decide_candidate has no reverse), so its bar
+// only announces.
+function announce(saved, place) {
+  const fields = Object.keys(saved.changed);
+  if (fields.length === 0) return;
+  const root = place && document.getElementById(place.root);
+  const left =
+    place?.root === "list" && !root?.querySelector(place.selector) && saved.changed.status;
+  const text = {};
+  if (left || saved.decided) {
+    const status = saved.changed.status.to;
+    const where = shownIn(status, { doujinshi: !saved.book });
+    text.label = fillLabel(
+      fillLabel(t("moved"), "status", t(`status.${status}`)),
+      "place",
+      t(where),
+    );
+  } else {
+    text.labelKey = fields.length > 1 ? "undoBar.edited" : `undoBar.${fields[0]}`;
+  }
+  const undo = saved.decided
+    ? null
+    : async () => {
+        await undoSave(saved);
+        try {
+          await hooks.refresh();
+        } finally {
+          returnFocus(place);
+        }
+        await hooks.send();
+      };
+  hooks.saved({ title: saved.label, ...text, undo });
 }
 
 // 「カゴから出す」 (D5): the copy leaves the cart through cart.js's toggleCart,
@@ -435,9 +539,20 @@ async function takeOutOfCart() {
 export const editorOpen = () => (state && $("#edit-sheet").open ? state.id : null);
 
 // After each snapshot refresh while the sheet is open (D11). The sheet keeps
-// the values it opened with; plan Task 6 adds the "gone" check here.
+// the values it opened with, and a change elsewhere goes to 要確認 through
+// the compare-and-set. A copy the refresh removed from every source (bought
+// elsewhere, dismissed, deleted; on another device or in another tab) can't
+// be saved: the sheet stays open, with 保存 disabled and a line saying why,
+// until キャンセル. A copy that was in none to begin with (an online scan's
+// pending copy) is left alone.
 export async function refreshEditor() {
-  if (!editorOpen()) return;
+  const id = editorOpen();
+  if (id === null || state.gone || state.source === null) return;
+  const found = await editorRow(id);
+  if (found?.source != null || editorOpen() !== id) return;
+  state.gone = true;
+  $("#edit-sheet .gone").hidden = false;
+  refreshSave();
 }
 
 // Focus goes back to the copy's card; if that has gone, to the place it was
@@ -472,6 +587,7 @@ export function initEditor(given) {
     for (const button of dialog.querySelectorAll(".ratings button[data-rating]")) {
       button.setAttribute("aria-pressed", String(button === chosen));
     }
+    drawThumbBlur();
     refreshSave();
   });
   form.addEventListener("submit", async (event) => {
@@ -479,7 +595,7 @@ export function initEditor(given) {
     const button = dialog.querySelector("button.save");
     if (button.disabled) return;
     button.disabled = true;
-    let saved = false;
+    let saved = null;
     try {
       saved = await save();
     } catch (error) {
@@ -489,12 +605,14 @@ export function initEditor(given) {
     const place = state.return;
     dialog.close(saved ? "save" : "");
     if (!saved) return;
-    // Focus returns after the redraw, to the copy's new card.
+    // Focus returns after the redraw, to the copy's new card; then the bar
+    // says what changed, or where a card that left the list went (D9, D10).
     try {
       await hooks.refresh();
     } finally {
       returnFocus(place);
     }
+    announce(saved, place);
     await hooks.send();
   });
   dialog.addEventListener("close", () => {

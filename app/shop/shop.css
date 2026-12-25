@@ -1120,6 +1120,13 @@ button.cover-blur[aria-pressed="false"] img {
   gap: 0.5rem;
 }
 
+/* A copy gone while its sheet is open (D11): first, in the error colour. */
+#edit-sheet .gone {
+  margin: 0 0 0.75rem;
+  color: var(--error);
+  font-weight: 600;
+}
+
 #edit-sheet .lead,
 #edit-sheet .later {
   margin: 0 0 0.4rem;

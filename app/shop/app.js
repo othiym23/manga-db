@@ -812,6 +812,16 @@ initEditor({
     if (!$("#view-search").hidden) await renderSearch();
   },
   send: () => sync(),
+  // After 保存: the undo bar, with what changed or where the copy went
+  // (D9, D10). Its undo is null for a 新刊 decision, which has none.
+  saved: ({ title, label, labelKey, undo }) =>
+    showUndoBar({
+      title,
+      label,
+      labelKey,
+      button: undo ? { key: "undo", className: "undo" } : null,
+      undo,
+    }),
 });
 
 // The 会計 board. The store, time, currency, tax rate and 「価格は税抜」,
@@ -1368,11 +1378,17 @@ function showRecorded(text) {
 // The undo bar (undo-bar D1–D7): after 「購入済みにする」 on a market card,
 // 「購入済みにしました」 and 「買いたいに戻す」 for UNDO_MS, the time held while
 // the bar has focus or a finger on it and restarted in full after. One bar:
-// a second mark replaces its row, and its status is cleared, then written on
-// the next frame, so it is announced again (D3). The title is for VoiceOver
-// only (D5). Focus is never moved to it.
+// a second use replaces the first, and its status is cleared, then written
+// on the next frame, so it is announced again (D3). The title is for
+// VoiceOver only (D5). Focus is never moved to it.
+//
+// A use is {title, label, labelKey?, button?: {key, className}, undo()}:
+// the status's text (labelKey, when it is one label, so a language switch
+// redraws it), and the button, which runs `undo` once the bar is hidden.
+// The card editor's 保存 shows what changed and 「元に戻す」, or for a 新刊
+// decision only the announcement, with no button (shop-card-edit D9, D10).
 const UNDO_MS = 8000;
-let undoRow = null;
+let undoUse = null;
 let undoTimer = 0;
 let undoHeld = { focus: false, pointer: false };
 
@@ -1384,32 +1400,58 @@ function startUndoTimer() {
 
 function hideUndoBar() {
   clearTimeout(undoTimer);
-  undoRow = null;
+  undoUse = null;
   undoHeld = { focus: false, pointer: false };
   const bar = $("#undo-bar");
   bar.hidden = true;
   bar.querySelector("[role=status]").replaceChildren();
 }
 
-function showUndoBar(row) {
+function showUndoBar(use) {
   const bar = $("#undo-bar");
   const status = bar.querySelector("[role=status]");
-  undoRow = row;
+  const button = bar.querySelector("button");
+  undoUse = use;
   status.replaceChildren();
+  button.hidden = !use.button;
+  if (use.button) {
+    button.className = use.button.className;
+    button.dataset.i18n = use.button.key;
+    button.textContent = t(use.button.key);
+  }
   bar.hidden = false;
   requestAnimationFrame(() => {
-    if (undoRow !== row) return;
+    if (undoUse !== use) return;
     const done = document.createElement("span");
     done.className = "done";
-    done.dataset.i18n = "undoBar.done";
-    done.textContent = t("undoBar.done");
+    if (use.labelKey) done.dataset.i18n = use.labelKey;
+    done.textContent = use.labelKey ? t(use.labelKey) : use.label;
     const title = document.createElement("span");
     title.className = "visually-hidden";
-    title.textContent = `${t("colon")}${row.title ?? ""}`;
+    title.textContent = `${t("colon")}${use.title ?? ""}`;
     status.replaceChildren(done, title);
   });
   startUndoTimer();
 }
+
+// Undo-bought's use (undo-bar D5): 「買いたいに戻す」 puts the copy back,
+// online or offline; then focus goes to the returned card's 「購入済みにする」,
+// else to the list, not lost with the hidden button.
+const boughtUse = (row) => ({
+  title: row.title,
+  labelKey: "undoBar.done",
+  button: { key: "unmarkBought", className: "unbought" },
+  undo: async () => {
+    await unmarkBought(row);
+    await latestDraw;
+    const back = $(`#list article.card[data-copy-id="${row.個別資料_id}"] button.bought`);
+    if (back) back.focus();
+    else {
+      $("#list").tabIndex = -1;
+      $("#list").focus();
+    }
+  },
+});
 
 const undoBar = $("#undo-bar");
 undoBar.addEventListener("focusin", () => {
@@ -1419,7 +1461,7 @@ undoBar.addEventListener("focusin", () => {
 undoBar.addEventListener("focusout", (event) => {
   if (undoBar.contains(event.relatedTarget)) return;
   undoHeld.focus = false;
-  if (undoRow) startUndoTimer();
+  if (undoUse) startUndoTimer();
 });
 undoBar.addEventListener("pointerdown", () => {
   undoHeld.pointer = true;
@@ -1428,25 +1470,16 @@ undoBar.addEventListener("pointerdown", () => {
 for (const type of ["pointerup", "pointercancel"]) {
   undoBar.addEventListener(type, () => {
     undoHeld.pointer = false;
-    if (undoRow) startUndoTimer();
+    if (undoUse) startUndoTimer();
   });
 }
 
-// 「買いたいに戻す」 on the bar: undo-bought's undo for that copy, online or
-// offline; then focus goes to the returned card's 「購入済みにする」, else
-// to the list, not lost with the hidden button (D5).
+// The bar's button: the shown use's undo, once the bar is hidden.
 undoBar.querySelector("button").addEventListener("click", async () => {
-  const row = undoRow;
-  if (!row) return;
+  const use = undoUse;
+  if (!use?.undo) return;
   hideUndoBar();
-  await unmarkBought(row);
-  await latestDraw;
-  const back = $(`#list article.card[data-copy-id="${row.個別資料_id}"] button.bought`);
-  if (back) back.focus();
-  else {
-    $("#list").tabIndex = -1;
-    $("#list").focus();
-  }
+  await use.undo();
 });
 
 // After a sync pass: a purchase gone from the queue and not refused was
@@ -2826,7 +2859,7 @@ $("#list").addEventListener("click", async (event) => {
     { 個別資料_id: id, status: card.dataset.status, title: row.title },
     // Only while the list is still shown: a view opened before the write
     // was queued keeps the bar off (undo-bar D7).
-    { onMarked: (marked) => panelShown === "list" && showUndoBar(marked) },
+    { onMarked: (marked) => panelShown === "list" && showUndoBar(boughtUse(marked)) },
   );
 });
 

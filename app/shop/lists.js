@@ -189,6 +189,17 @@ export const DOUJINSHI_STATUSES = ["want", "in cart", "pending"];
 // an `in cart` copy is on the 会計 board already.
 export const MARKABLE_BOUGHT = ["want", "pending"];
 
+// Where a copy with `status` is shown (shop-card-edit D10), as the label key
+// of the preset that lists it, else 検索: the status × preset table behind
+// 「購入保留中にしました（検索で表示されます）」. A 同人誌 is listed only on
+// the market (DOUJINSHI_STATUSES); a book on 買いたい本 when wanted, else on
+// 古本屋 (PRESETS.used); `in cart` is on every preset, so never announced.
+export function shownIn(status, { doujinshi = false } = {}) {
+  if (doujinshi) return DOUJINSHI_STATUSES.includes(status) ? "presetMarket" : "search";
+  if (PRESETS.want.includes(status)) return "presetWant";
+  return PRESETS.used.includes(status) ? "presetUsed" : "search";
+}
+
 // A row the device added for an entry still waiting to be sent: its id is a
 // local, negative one (doujinshi-entry D15).
 export const isLocalCopy = (id) => typeof id === "number" && id < 0;
@@ -461,6 +472,9 @@ export function rowImages(kind, row) {
   }
   return { ...none, cover: coverOf(row) ?? amazonOf(row), mark: markOf(row) };
 }
+
+// Whether a tap has shown the 同人誌's covers clear this session (D5).
+export const isRevealed = (doujinshiId) => revealed.has(String(doujinshiId));
 
 // Shows a 同人誌's blurred covers clear wherever they are drawn, now and in
 // later draws (D5); the redraw is in place, so scroll and focus stay put.
