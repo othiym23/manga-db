@@ -1,16 +1,17 @@
 // The card editor (spec client/shopping-pwa: A tap on a card opens its
-// editor, The editor changes a copy's status; change shop-card-edit, design
-// D1–D6). One <dialog id="edit-sheet">, reused for every card: the full
+// editor, The editor changes a copy's status, Some statuses are shown but
+// not changed in the editor, A discovered pending copy's status is a 新刊
+// decision; change shop-card-edit, design D1–D6). One <dialog id="edit-sheet">, reused for every card: the full
 // title and the card's identifiers as text, the status as rows of radio
 // inputs, メモ and a 同人誌's 成人指定. Nothing is written until 保存, which
 // queues one write per changed field through the outbox, so the editor works
 // offline. Text is written with textContent only.
 import { snapshot } from "./cache.js";
-import { labelOf } from "./cart.js";
+import { labelOf, toggleCart } from "./cart.js";
 import { applyLabels, t } from "./i18n.js";
 import { issueCode, titleNodes } from "./lists.js";
 import { resultCopy } from "./scan.js";
-import { addLocalCopy, enqueue, setLocalStatus } from "./sync.js";
+import { addLocalCopy, applyDecision, dropLocalPending, enqueue, setLocalStatus } from "./sync.js";
 
 const $ = (selector) => document.querySelector(selector);
 
@@ -102,7 +103,7 @@ function drawWho(row, book, opener) {
 
 // One status row: a radio input drawn as a 44 px row, with a check on the
 // chosen one (D2).
-function statusRow(status, checked, disabled) {
+function statusRow(status, checked) {
   const row = document.createElement("label");
   row.className = "row";
   const input = document.createElement("input");
@@ -110,7 +111,6 @@ function statusRow(status, checked, disabled) {
   input.name = "status";
   input.value = status;
   input.checked = checked;
-  input.disabled = disabled;
   const label = document.createElement("span");
   label.className = "label";
   label.textContent = t(`status.${status}`);
@@ -143,22 +143,20 @@ function offRow(status) {
 }
 
 // The status section (D2): the rows offered, the current one checked; a
-// pending copy's line 「未定（新刊）」 with none checked; else the greyed row.
-// A pending copy's choice is a 新刊 decision (D6, `pending_status`), which
-// plan Task 5 adds: until then its rows are drawn but not enabled.
+// pending copy's line 「未定（新刊）」 above its three rows, none checked;
+// else the greyed row, and for a copy in the cart 「カゴから出す」 (D5).
 function drawStatus() {
   const { row, book } = state;
   const status = row.status;
   const rows = $("#edit-sheet fieldset.status .rows");
   $("#edit-sheet fieldset.status .lead").hidden = status !== PENDING;
+  $("#edit-sheet fieldset.status button.out").hidden = status !== IN_CART;
   if (!editable(status, book)) {
     rows.replaceChildren(offRow(status));
     return;
   }
   const offered = book && status !== PENDING ? [...OFFERED, OUT_OF_PRINT] : OFFERED;
-  rows.replaceChildren(
-    ...offered.map((value) => statusRow(value, value === status, status === PENDING)),
-  );
+  rows.replaceChildren(...offered.map((value) => statusRow(value, value === status)));
 }
 
 // The status chosen in the sheet, or the one it opened with.
@@ -237,19 +235,68 @@ export async function openEditor(copyId, { from = null } = {}) {
   }
 }
 
-// Queues the sheet's changes (D3, D6): the status through the existing
-// `status` compare-and-set, applied on the device at once (as cart.js's
-// toggleCart does, a copy in no snapshot joins shop_copy).
+// Queues the sheet's changes (D3, D6), applied on the device at once. The
+// status goes through the existing `status` compare-and-set; a pending
+// copy's through `pending_status`, a 新刊 decision when discovery found it.
+// Either way a copy in no list's snapshot (a pending book) joins shop_copy,
+// as cart.js's toggleCart does, and leaves shop_pending_copy. The decision
+// keeps the row in meta.row, so REAPPLY (applyDecision) puts it back in
+// shop_copy after a refresh while it is still queued.
 async function save() {
   const { status } = changes();
   if (status === undefined) return false;
   const { id, row } = state;
   const from = state.opened.status;
-  await enqueue("status", { id, from, to: status, label: labelOf(row) }, (tx) => {
+  const label = labelOf(row);
+  if (from === PENDING) {
+    const { unlisted: _unlisted, ...kept } = row;
+    await enqueue(
+      "pending_status",
+      { copy_id: id, to: status, label },
+      (tx, entry) => {
+        if (row.unlisted) {
+          addLocalCopy(tx, { ...row, status });
+          dropLocalPending(tx, id);
+        } else applyDecision(tx, { copy_id: id, decision: status }, entry);
+      },
+      { label, row: kept },
+    );
+    return true;
+  }
+  await enqueue("status", { id, from, to: status, label }, (tx) => {
     if (row.unlisted) addLocalCopy(tx, { ...row, status });
     else setLocalStatus(tx, id, status);
   });
   return true;
+}
+
+// 「カゴから出す」 (D5): the copy leaves the cart through cart.js's toggleCart,
+// back to its status before the cart, with the cart store's bookkeeping.
+// The sheet stays open and is drawn again from the copy's new row, with the
+// status rows enabled; what it opened with is now that row, since the change
+// is already queued.
+async function takeOutOfCart() {
+  if (!state || state.row.status !== IN_CART) return;
+  const { id } = state;
+  const button = $("#edit-sheet fieldset.status button.out");
+  button.disabled = true;
+  try {
+    if ((await toggleCart(state.row)) === null) return;
+  } finally {
+    button.disabled = false;
+  }
+  await hooks.refresh();
+  const found = await editorRow(id);
+  if (!found || editorOpen() !== id) return;
+  state.row = found.row;
+  state.source = found.source;
+  state.opened.status = found.row.status;
+  drawStatus();
+  refreshSave();
+  // The button is gone: focus moves to the copy's status, now a row.
+  const chosen = $('#edit-sheet input[name="status"]:checked');
+  (chosen ?? $("#edit-sheet button.cancel")).focus();
+  await hooks.send();
 }
 
 // The open editor's copy id, or null.
@@ -261,6 +308,9 @@ export async function refreshEditor() {
   if (!editorOpen()) return;
 }
 
+// Focus goes back to the copy's card; if that has gone, to the place it was
+// opened from (検索's results, the scan result) while it is shown, and
+// only then to the list, which those views hide.
 function returnFocus(place) {
   const root = place && document.getElementById(place.root);
   const card = root?.querySelector(place.selector);
@@ -268,9 +318,9 @@ function returnFocus(place) {
     card.focus();
     return;
   }
-  const list = $("#list");
-  list.tabIndex = -1;
-  list.focus();
+  const fallback = root?.getClientRects().length ? root : $("#list");
+  fallback.tabIndex = -1;
+  fallback.focus();
 }
 
 export function initEditor(given) {
@@ -280,6 +330,9 @@ export function initEditor(given) {
   form.addEventListener("change", refreshSave);
   form.addEventListener("input", refreshSave);
   dialog.querySelector("button.cancel").addEventListener("click", () => dialog.close());
+  // A failure (not queued: a quota error, say) reaches the app's
+  // unhandledrejection message; the button is enabled again to retry.
+  dialog.querySelector("fieldset.status button.out").addEventListener("click", takeOutOfCart);
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     const button = dialog.querySelector("button.save");

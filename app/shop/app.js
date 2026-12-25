@@ -781,6 +781,12 @@ $("#app").addEventListener("pointerdown", (event) => {
   const opener = editOpener(event.target);
   pressedCopy = opener ? openerCopy(opener) : null;
 });
+// A press the browser takes back (a touch that became a scroll) sends no
+// click: forget it, or the next click with no press (VoiceOver) on another
+// card would be ignored once.
+$("#app").addEventListener("pointercancel", () => {
+  pressedCopy = undefined;
+});
 $("#app").addEventListener("click", (event) => {
   const pressed = pressedCopy;
   pressedCopy = undefined;
@@ -2123,7 +2129,8 @@ function attentionText(item) {
         ? (payload?.title ?? payload?.isbn)
         : item.kind);
   const { reason } = item;
-  const decision = item.kind === "triage" ? triageRefusal(reason) : null;
+  const decision =
+    item.kind === "triage" || item.kind === "pending_status" ? triageRefusal(reason) : null;
   if (decision) return `${name}: ${decision}`;
   // A 同人誌 copy on a 購入 can't be put back (undo-bought D3), said from
   // labels rather than the server's English.

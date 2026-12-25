@@ -1176,6 +1176,13 @@ button.cover-blur[aria-pressed="false"] img {
   overflow-wrap: anywhere;
 }
 
+/* 「カゴから出す」 (D5): a full-width button below the greyed row. */
+#edit-sheet .out {
+  width: 100%;
+  min-height: var(--control-height);
+  margin-top: 0.5rem;
+}
+
 #edit-sheet textarea {
   display: block;
   width: 100%;

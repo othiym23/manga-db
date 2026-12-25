@@ -2407,6 +2407,182 @@ def test_card_editor_conflict(stack, world, shop_signed_in):
     expect(_pending(page)).to_have_text("0")
 
 
+def test_card_editor_cart(stack, world, shop_signed_in):
+    """Scenarios (client/shopping-pwa: Some statuses are shown but not changed
+    in the editor) In the cart; Out of the cart from the editor. Also a
+    touch-scroll's press, cancelled, doesn't swallow the next press-less
+    click (VoiceOver) on another card."""
+    page = shop_signed_in
+    _fresh(page)
+    queued = world["c"]["queued"]
+    sheet = _sheet(page)
+    _preset(page, "used")
+    _cart_button(page, queued).click()
+    _await_status(page, stack, queued, "in cart")
+    _sync_idle(page)
+    # A press on another card that the browser cancels (a scroll), then a
+    # click with no press: it opens the clicked card's editor.
+    _card(page, world["c"]["research"]).locator(".title").dispatch_event("pointerdown")
+    page.locator("#list").dispatch_event("pointercancel")
+    _card(page, queued).locator(".title").dispatch_event("click")
+    expect(sheet).to_be_visible()
+    off = sheet.locator(".row.off")
+    expect(off).to_contain_text("カゴの中")
+    expect(off).to_contain_text("カゴから出してから変更できます")
+    expect(sheet.locator('input[name="status"]:enabled')).to_have_count(0)
+    # メモ isn't shut by the cart (plan Task 4 makes it editable for every copy).
+    expect(sheet.locator("fieldset.note")).to_be_visible()
+    expect(page.locator("#edit-note")).to_be_enabled()
+    out = sheet.get_by_role("button", name="カゴから出す", exact=True)
+    out.click()
+    _await_status(page, stack, queued, "queued")
+    expect(sheet).to_be_visible()
+    expect(_status_row(page, "queued")).to_be_checked()
+    expect(sheet.locator('input[name="status"]')).to_have_count(4)
+    expect(sheet.locator('input[name="status"]:disabled')).to_have_count(0)
+    expect(sheet.locator(".row.off")).to_have_count(0)
+    expect(out).to_have_count(0)
+    expect(sheet.locator("button.save")).to_be_disabled()
+    sheet.locator("button.cancel").click()
+    expect(sheet).to_be_hidden()
+    expect(_cart_button(page, queued)).to_have_attribute("aria-pressed", "false")
+
+
+# Marks a copy's 体現形 as loaded from Airtable (ingest's ledger has a source
+# for it), so decide_candidate refuses it as not a discovery candidate: a
+# shop-world copy set to pending is otherwise accepted as one.
+LOADED_SOURCE = "recShopEditTest01"
+
+
+def _mark_loaded(conn, copy_id: int) -> None:
+    (manifestation,) = conn.execute(
+        "SELECT 体現形_id FROM 個別資料 WHERE id = %s", (copy_id,)
+    ).fetchone()
+    key = json.dumps({"id": manifestation})
+    conn.execute(
+        "INSERT INTO ingest.load_target (target_table, target_key, from_source, written) "
+        "VALUES ('体現形', %s::jsonb, '{}', '{}')",
+        (key,),
+    )
+    conn.execute(
+        "INSERT INTO ingest.load_source "
+        "(source_table, source_record, target_table, target_key) "
+        "VALUES ('資料', %s, '体現形', %s::jsonb)",
+        (LOADED_SOURCE, key),
+    )
+
+
+def _unmark_loaded(stack) -> None:
+    with psycopg.connect(stack["dsn"]) as conn:
+        keys = conn.execute(
+            "DELETE FROM ingest.load_source WHERE source_record = %s RETURNING target_key",
+            (LOADED_SOURCE,),
+        ).fetchall()
+        for (key,) in keys:
+            conn.execute(
+                "DELETE FROM ingest.load_target WHERE target_table = '体現形' "
+                "AND target_key = %s::jsonb",
+                (json.dumps(key),),
+            )
+
+
+def test_card_editor_pending(stack, world, no_candidates, shop_signed_in):
+    """Scenarios (client/shopping-pwa: A discovered pending copy's status is a
+    新刊 decision) Decided from a scan result; A loaded pending copy. The
+    loaded copy reaches decide_candidate's real refusal, and the replay falls
+    back to the status write. Also: focus returns to 検索's results when the
+    opener's card has gone from them."""
+    page = shop_signed_in
+    sheet = _sheet(page)
+    isbn = _isbn13("978400000092")
+    found = add_candidate(stack, "92", isbn)
+    loaded = world["e"]
+    refusals = []
+
+    def note_refusal(response):
+        if "/rpc/decide_candidate" in response.url and response.status >= 400:
+            refusals.append(response.text())
+
+    page.on("response", note_refusal)
+    try:
+        with psycopg.connect(stack["dsn"]) as conn:
+            conn.execute(
+                "UPDATE 個別資料 SET status = 'pending' WHERE id = %s", (loaded,)
+            )
+            _mark_loaded(conn, loaded)
+        _fresh(page)
+        # A discovered candidate, from its scan result: 「未定（新刊）」 above
+        # three rows, none checked.
+        _open_scan(page)
+        _type_isbn(page, isbn)
+        result = page.locator("#scan-result")
+        expect(result).to_have_attribute("data-status", "pending")
+        result.locator(f'article.card[data-copy-id="{found}"] .title').click()
+        expect(sheet).to_be_visible()
+        lead = sheet.locator("fieldset.status .lead")
+        expect(lead).to_have_text("未定（新刊）")
+        expect(sheet.locator('input[name="status"]')).to_have_count(3)
+        expect(sheet.locator('input[name="status"]:enabled')).to_have_count(3)
+        expect(sheet.locator('input[name="status"]:checked')).to_have_count(0)
+        lead_box = lead.bounding_box()
+        rows_box = sheet.locator("fieldset.status .rows").bounding_box()
+        assert lead_box and rows_box
+        assert lead_box["y"] + lead_box["height"] <= rows_box["y"], (lead_box, rows_box)
+        _status_row(page, "queued").check()
+        sheet.locator("button.save").click()
+        expect(sheet).to_be_hidden()
+        _await_status(page, stack, found, "queued")
+        with psycopg.connect(stack["dsn"]) as conn:
+            decisions = conn.execute(
+                "SELECT decision FROM candidate_decision WHERE copy_id = %s", (found,)
+            ).fetchall()
+        assert decisions == [("queued",)], decisions
+        # A decision has no undo (design D9).
+        expect(page.locator("#undo-bar").get_by_text("元に戻す")).to_be_hidden()
+        assert refusals == [], refusals
+        _open_triage(page)
+        expect(_candidate_card(page, found)).to_have_count(0)
+        # A loaded pending copy, from 検索.
+        _open_search(page)
+        page.fill("#search-input", f"{TITLE}E")
+        card = page.locator(f'#search-results article.card[data-copy-id="{loaded}"]')
+        card.locator(".title").click()
+        expect(sheet).to_be_visible()
+        expect(sheet.locator("fieldset.status .lead")).to_be_visible()
+        # Its card leaves the results while the sheet is open: キャンセル
+        # returns focus to the results, not to the hidden list.
+        page.evaluate(
+            """() => {
+              const input = document.getElementById("search-input");
+              input.value = "どこにもない";
+              input.dispatchEvent(new Event("input", { bubbles: true }));
+            }"""
+        )
+        expect(card).to_have_count(0)
+        sheet.locator("button.cancel").click()
+        expect(sheet).to_be_hidden()
+        page.wait_for_function("() => document.activeElement?.id === 'search-results'")
+        page.fill("#search-input", f"{TITLE}E")
+        card.locator(".title").click()
+        expect(sheet).to_be_visible()
+        _status_row(page, "want").check()
+        sheet.locator("button.save").click()
+        expect(sheet).to_be_hidden()
+        _await_status(page, stack, loaded, "want")
+        _sync_idle(page)
+        assert any("is not a discovery candidate" in body for body in refusals), (
+            refusals
+        )
+        expect(page.locator("#attention li")).to_have_count(0)
+        with psycopg.connect(stack["dsn"]) as conn:
+            (count,) = conn.execute(
+                "SELECT count(*) FROM candidate_decision WHERE copy_id = %s", (loaded,)
+            ).fetchone()
+        assert count == 0
+    finally:
+        _unmark_loaded(stack)
+
+
 def test_cart_undo_restores_status(stack, world, shop_signed_in):
     page = shop_signed_in
     _fresh(page)

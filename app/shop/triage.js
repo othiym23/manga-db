@@ -178,7 +178,9 @@ export async function loadCandidates({ shown = false } = {}) {
   // Read after the answer, so a decision made while it was on its way counts.
   const decided = new Set(
     (await all("outbox"))
-      .filter((entry) => entry.kind === "triage")
+      // A pending copy decided in the card editor is a decision too
+      // (shop-card-edit D6).
+      .filter((entry) => entry.kind === "triage" || entry.kind === "pending_status")
       .map((entry) => entry.payload.copy_id),
   );
   for (const id of deciding) decided.add(id); // a decision on its way to the outbox
