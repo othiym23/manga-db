@@ -332,6 +332,9 @@ listed for #423.
 
 ## Questions for the owner (Gate 2)
 
+Answered 2026-12-24: the owner approved Gate 2, taking the recommendation on
+each question below.
+
 1. **Confirming an unchecked 成人指定 (builder check).** Many 同人誌 carry a
    成人指定 the load defaulted, marked unchecked
    (`同人誌_一覧.成人指定_未確認`). Recommended: the sheet
