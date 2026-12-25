@@ -1,6 +1,6 @@
 # Development workflow
 
-Last verified: 2026-09-30
+Last verified: 2026-12-25
 
 How work moves from idea to merged change in this project. The rationale for
 this setup is in ADR-002. This document is the operating manual; CLAUDE.md
@@ -284,11 +284,55 @@ Read-only git commands are fine, but never run `git commit`, `git checkout`,
      the branch's PRECACHE entries. Take the branch's file, then run
      `mise run shop:version` (#541).
   3. Set a bookmark named `rei/<change-id>`.
-  4. **Ask before** running `jj git push` or moving `main` by hand. The hook
-     `.claude/hooks/check-before-push.sh` runs `mise run check` before any push
-     from Claude and refuses the push while it fails.
-  5. Once the owner has asked for the PR (or said to merge), squash-merge it
-     (`gh pr merge --squash`) as soon as CI passes.
+  4. Push the bookmark and open its PR without asking. **Ask before** moving
+     `main` by hand. The hook `.claude/hooks/check-before-push.sh` runs
+     `mise run check` before any push from Claude and refuses the push while it
+     fails.
+  5. Squash-merge the PR (`gh pr merge --squash`) as soon as CI passes, without
+     asking. The OpenSpec gates still stop for the owner.
+
+## Cloud sessions
+
+A cloud session works from a fresh clone, away from the owner's laptop. The
+lifecycle, gates and tracking rules above apply unchanged. This section covers
+only what differs. (Checked from a cloud session on 2026-12-25.)
+
+**It can** write proposals, designs and plans; implement; run most checks and
+tests; push a branch; open and merge PRs; and edit issues. GitHub work goes
+through `gh api` (REST), because `gh pr` and `gh issue` are refused.
+
+**It can't**, so it leaves these for a laptop session:
+
+- **Deploy or smoke-test.** `deploy:*` needs the private network, the owner's
+  credentials and the owner's root steps. Merged is not live: leave the change
+  issue open, and list the deploy and smoke-test steps in its
+  `## Before this closes` checklist.
+- **Read or move the board.** Its GitHub access has no Projects API, so
+  `drift.py` fails too. Cloud work is tracked in plain issues and PRs: keep the
+  issue half of each tracking rule (gate comments, labels, sub-issues, the
+  checklist) and leave the board alone. Don't claim to know the board order; ask
+  the owner what is next.
+- **See private files.** The owner's icon art, the Airtable dumps in `data/` and
+  `.env` are not in the clone.
+
+**What works differently:**
+
+- **superpowers is installed per machine.** `.claude/settings.json` enables it
+  but doesn't install it. If its skills aren't listed, follow the same steps by
+  hand: brainstorm into `design.md`, write `plan.md`, test first, review each
+  task, verify. No gate is skipped.
+- **git replaces jj** where jj isn't installed, on the branch the session was
+  given instead of a `rei/<change-id>` bookmark or a workspace. Everything else
+  in [Version control](#version-control-jj) still holds.
+- **Tools.** The push hook needs `mise run check` to pass, so set the tools up
+  first. mise may be missing (`npm install -g mise`, then `mise trust`), and may
+  not be able to fetch every pinned tool. Then run
+  `mise settings set auto_install false` and
+  `mise settings set task.run_auto_install false`, and install the OpenSpec CLI
+  with npm and actionlint with `go install`, at the versions in `mise.toml`.
+  Docker tests need `dockerd` started first.
+- **CI is the authority.** Say which checks ran only there, and don't call a
+  change verified until they pass.
 
 ## Testing
 
