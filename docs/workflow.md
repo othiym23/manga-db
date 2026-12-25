@@ -291,6 +291,61 @@ Read-only git commands are fine, but never run `git commit`, `git checkout`,
   5. Squash-merge the PR (`gh pr merge --squash`) as soon as CI passes, without
      asking. The OpenSpec gates still stop for the owner.
 
+## Working habits
+
+These hold in every session, on the laptop or in the cloud.
+
+### With the owner
+
+- Number every gate question and recommend an answer to each. A bare "approved"
+  takes all the recommendations. A reply applies only to the change it names.
+- Put what the owner needs in the reply itself; tool output isn't visible to
+  them.
+- Give commands to paste one per line, with no `\` continuations.
+- Size estimates by the real work, without padding.
+- Don't propose a fix that needs Supabase Studio, or a chore the owner must
+  remember. Propose an in-app action or a worker job.
+- Name things as the app's screen shows them (title, ISBN, state label, button),
+  never by database id.
+
+### Fix now or file
+
+- Fix a small review finding before merge when it is in code the branch already
+  touches. File an issue only for what needs the owner's call, needs a design,
+  or is outside the branch.
+- Search open and closed issues first, and comment on an existing one rather
+  than file a duplicate.
+- An issue stands alone: what, where it was seen, the evidence, and the owner's
+  own words.
+
+### Pushing and merging
+
+- `mise run check` must have exited 0 on the exact tree being pushed. After the
+  push, read the branch's CI before calling it green.
+- A PR branch may be force-pushed.
+- Before merging, bring the PR up to date with `main` and wait for CI again.
+  Write the squash message yourself.
+- Never put close, fix or resolve next to the number of an issue that must stay
+  open: GitHub closes it even from "doesn't fix #N".
+
+### Code and tests
+
+- To show that a regression test fails first, disable only the fix, not whole
+  files.
+- Prefer an assertion in an existing test to a new test that builds the same
+  world.
+- An API shape read from source or docs is a hypothesis until a live reply
+  confirms it.
+- Sort any directory walk whose order matters.
+
+### Outside services and a public repo
+
+- Make no request to Amazon or a publisher's site without the owner's OK, and
+  never disguise the client. Log a new refusal in
+  `docs/domain/source-access.md`.
+- Commit nothing secret, no tailnet name, no owner art and no real cover images.
+  The same goes for issues and PRs.
+
 ## Cloud sessions
 
 A cloud session works from a fresh clone, away from the owner's laptop. The
@@ -312,6 +367,8 @@ through `gh api` (REST), because `gh pr` and `gh issue` are refused.
   issue half of each tracking rule (gate comments, labels, sub-issues, the
   checklist) and leave the board alone. Don't claim to know the board order; ask
   the owner what is next.
+- **Run the loaders or NDL lookups.** The Airtable credentials and the database
+  aren't reachable from there.
 - **See private files.** The owner's icon art, the Airtable dumps in `data/` and
   `.env` are not in the clone.
 
