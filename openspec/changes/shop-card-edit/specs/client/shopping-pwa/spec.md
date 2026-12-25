@@ -36,6 +36,13 @@ editor SHALL work offline.
   anything
 - **THEN** no write is queued
 
+#### Scenario: The copy changes elsewhere while its editor is open
+
+- **WHEN** a sync, while a copy's editor is open, shows that the copy was bought
+  on another device
+- **THEN** the editor stays open, its 保存 is disabled, and it says that the
+  copy was changed on another device
+
 ### Requirement: The editor changes a copy's status
 
 The editor SHALL offer 買いたい (`want`), 購入保留中 (`queued`) and 調査中
@@ -74,8 +81,10 @@ be reported as needing attention, and SHALL NOT be changed.
 A copy that is `in cart`, `purchased`, or in any status other than `pending`,
 `want`, `queued`, `research` and, for a book, `out of print`, SHALL show its
 status in the editor without status choices. For a copy `in cart`, the editor
-SHALL say that the copy must be taken out of the cart first. The editor's other
-fields SHALL stay editable.
+SHALL say that the copy must be taken out of the cart first, and SHALL offer
+「カゴから出す」, which returns the copy to its status before the cart, as
+「カゴの中 ✓」 on its card does, and leaves the editor open with the status
+choices. The editor's other fields SHALL stay editable.
 
 #### Scenario: In the cart
 
@@ -83,13 +92,21 @@ fields SHALL stay editable.
 - **THEN** the editor shows カゴの中 with no status choices and says to take it
   out of the cart first, and its メモ can still be changed
 
+#### Scenario: Out of the cart from the editor
+
+- **WHEN** the owner opens the editor of a copy that was `queued` before it went
+  in the cart, and taps 「カゴから出す」
+- **THEN** the copy is `queued` again, and the editor stays open with the status
+  choices
+
 ### Requirement: A discovered pending copy's status is a 新刊 decision
 
-For a `pending` copy that discovery found, choosing a status in the editor SHALL
-record the same decision that 新刊 records for that choice.
-Afterwards 新刊 SHALL no longer list the copy, online or offline. For a
-`pending` copy that was not discovered (one loaded from Airtable), choosing a
-status SHALL change the status as for any other copy.
+For a `pending` copy, the editor SHALL offer only 買いたい, 購入保留中 and
+調査中: never 見送り, which stays in 新刊, nor 長期品切れ. For a `pending` copy
+that discovery found, choosing a status SHALL record the same decision that
+新刊 records for that choice. Afterwards 新刊 SHALL no longer list the copy,
+online or offline. For a `pending` copy that was not discovered (one loaded from
+Airtable), choosing a status SHALL change the status as for any other copy.
 
 #### Scenario: Decided from a scan result
 
