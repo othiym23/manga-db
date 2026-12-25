@@ -2244,6 +2244,169 @@ def test_cart_add(stack, world, shop_signed_in):
     expect(_pending(page)).to_have_text("0")
 
 
+# The card editor (shop-card-edit plan Task 2) ------------------------------
+
+# Each element in the editor sheet that is wider than its box (scrollWidth
+# past clientWidth), as "tag.class: scroll > client": none should be.
+SHEET_OVERFLOW = """() => [...document.querySelectorAll("#edit-sheet, #edit-sheet *")]
+  .filter((el) => el.getClientRects().length > 0 && el.scrollWidth > el.clientWidth)
+  .map((el) => `${el.tagName}.${el.className}: ${el.scrollWidth} > ${el.clientWidth}`)"""
+
+# A greyed status row's text colour and the background it is painted on
+# (its own, else the nearest ancestor's that isn't transparent).
+OFF_ROW_PAINT = """() => {
+  const row = document.querySelector("#edit-sheet .row.off");
+  const clear = ["rgba(0, 0, 0, 0)", "transparent"];
+  let el = row;
+  while (el && clear.includes(getComputedStyle(el).backgroundColor)) el = el.parentElement;
+  return { color: getComputedStyle(row).color,
+           background: el ? getComputedStyle(el).backgroundColor : null };
+}"""
+
+# The editor's first shown line, below its header: the full title.
+FIRST_LINE = """() => [...document.querySelector("#edit-sheet .scroll").children]
+  .find((el) => el.getClientRects().length > 0)
+  ?.contains(document.getElementById("edit-sheet-title"))"""
+
+
+def _sheet(page):
+    return page.locator("#edit-sheet")
+
+
+def _status_row(page, status: str):
+    return page.locator(f'#edit-sheet input[name="status"][value="{status}"]')
+
+
+def test_card_editor_opens_and_sets_status(stack, world, doujinshi, shop_signed_in):
+    """Scenarios (client/shopping-pwa: A tap on a card opens its editor) A
+    tap opens the editor; Closed without a change; The cover still opens
+    full size; The cart button keeps its action; (The editor changes a
+    copy's status) Queued to want; Changed offline; Out of print is for
+    books. Also #457: a click that lands on another copy than its press
+    began on opens nothing; and (Gate 3) the header reads 「編集」, the full
+    title is the body's first line, no line overflows at 320 px in English,
+    and a greyed row is legible in dark mode."""
+    page = shop_signed_in
+    context = page.context
+    _fresh(page)
+    a1 = world["a1"]
+    sheet = _sheet(page)
+    # A tap on the title opens the editor, showing 買いたい checked.
+    _card(page, a1).locator(".title").click()
+    expect(sheet).to_be_visible()
+    expect(sheet.locator(".head h2")).to_have_text("編集")
+    expect(page.locator("#edit-sheet-title")).to_have_text(f"{TITLE}A 1")
+    assert page.evaluate(FIRST_LINE), "the title isn't the sheet's first line"
+    expect(_status_row(page, "want")).to_be_checked()
+    expect(sheet.locator("button.save")).to_be_disabled()
+    sheet.locator("button.cancel").click()
+    expect(sheet).to_be_hidden()
+    expect(_pending(page)).to_have_text("0")
+    # A copy in the cart, at 320 px in English: the greyed row and its reason
+    # fit; in dark mode its text stands out from its background.
+    page.set_viewport_size({"width": 320, "height": 640})
+    _from_menu(page, '[data-lang="en"]')
+    try:
+        _card(page, world["c"]["in cart"]).locator(".title").click()
+        expect(sheet).to_be_visible()
+        off = sheet.locator(".row.off")
+        expect(off).to_contain_text("In cart")
+        expect(off).to_contain_text("Take it out of the cart to change this")
+        expect(sheet.locator('input[name="status"]')).to_have_count(0)
+        assert page.evaluate(SHEET_OVERFLOW) == []
+        page.emulate_media(color_scheme="dark")
+        paint = page.evaluate(OFF_ROW_PAINT)
+        assert paint["color"] != paint["background"], paint
+        page.emulate_media(color_scheme="no-preference")
+        page.keyboard.press("Escape")
+        expect(sheet).to_be_hidden()
+    finally:
+        page.set_viewport_size(SHOP_VIEWPORT)
+        _from_menu(page, '[data-lang="ja"]')
+    # The cover opens full size, not the editor.
+    _card(page, a1).locator("img.cover").click()
+    expect(page.locator("#full")).to_be_visible()
+    expect(sheet).to_be_hidden()
+    page.locator("#full").click()
+    expect(page.locator("#full")).to_be_hidden()
+    # The cart button keeps its action, and opens nothing.
+    _cart_button(page, a1).click()
+    _await_status(page, stack, a1, "in cart")
+    expect(sheet).to_be_hidden()
+    _cart_button(page, a1).click()
+    _await_status(page, stack, a1, "want")
+    expect(sheet).to_be_hidden()
+    # Queued to want, on 古本屋.
+    queued = world["c"]["queued"]
+    _preset(page, "used")
+    _card(page, queued).locator(".title").click()
+    expect(_status_row(page, "queued")).to_be_checked()
+    _status_row(page, "want").check()
+    sheet.locator("button.save").click()
+    expect(sheet).to_be_hidden()
+    _await_status(page, stack, queued, "want")
+    # Changed offline: queued, then sent once the network returns.
+    _preset(page, "want")
+    _sync_idle(page)
+    context.set_offline(True)
+    try:
+        _card(page, a1).locator(".title").click()
+        _status_row(page, "queued").check()
+        sheet.locator("button.save").click()
+        expect(sheet).to_be_hidden()
+        expect(_pending(page)).to_have_text("1")
+    finally:
+        context.set_offline(False)
+    _from_menu(page, "#send")
+    _await_status(page, stack, a1, "queued")
+    expect(_pending(page)).to_have_text("0")
+    # A 同人誌's editor offers no 長期品切れ.
+    _preset(page, "market")
+    _card(page, doujinshi["want"]).locator(".title").click()
+    expect(_status_row(page, "want")).to_be_checked()
+    expect(_status_row(page, "out of print")).to_have_count(0)
+    sheet.locator("button.cancel").click()
+    expect(sheet).to_be_hidden()
+    # #457: a press on one card, the list redrawn, then a click on another
+    # copy's card opens nothing.
+    _preset(page, "want")
+    a2 = world["a2"]
+    expect(_card(page, a2)).to_be_visible()
+    _sync_idle(page)
+    _card(page, world["b2"]).locator(".title").dispatch_event("pointerdown")
+    page.locator("#list").dispatch_event("pointerup")
+    page.evaluate(WATCH_REDRAW)
+    # A sync pass redraws the list with no click of its own.
+    page.evaluate("() => window.dispatchEvent(new Event('online'))")
+    page.wait_for_function("() => window.__redrawn")
+    _card(page, a2).locator(".title").dispatch_event("click")
+    page.wait_for_timeout(500)
+    expect(sheet).to_be_hidden()
+
+
+def test_card_editor_conflict(stack, world, shop_signed_in):
+    """Scenario (client/shopping-pwa: The editor changes a copy's status)
+    Changed elsewhere: the copy, bought elsewhere after its editor opened,
+    stays `purchased`, and the write is listed in 要確認."""
+    page = shop_signed_in
+    _fresh(page)
+    a1 = world["a1"]
+    sheet = _sheet(page)
+    _sync_idle(page)
+    _card(page, a1).locator(".title").click()
+    expect(_status_row(page, "want")).to_be_checked()
+    with psycopg.connect(stack["dsn"]) as conn:
+        conn.execute("UPDATE 個別資料 SET status = 'purchased' WHERE id = %s", (a1,))
+    _status_row(page, "queued").check()
+    sheet.locator("button.save").click()
+    expect(sheet).to_be_hidden()
+    item = page.locator("#attention li", has_text=f"{TITLE}A")
+    expect(item).to_contain_text("買いたい → 購入保留中")
+    expect(item).to_contain_text("購入済み")
+    assert _status(stack, a1) == "purchased"
+    expect(_pending(page)).to_have_text("0")
+
+
 def test_cart_undo_restores_status(stack, world, shop_signed_in):
     page = shop_signed_in
     _fresh(page)

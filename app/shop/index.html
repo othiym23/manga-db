@@ -1086,6 +1086,51 @@
       </form>
     </dialog>
 
+    <!-- The card editor (edit.js; shop-card-edit D1–D5): キャンセル, the
+         fixed heading 「編集」 and 保存 across the top; the full title as
+         the body's first line (it names the dialog), the card's identifiers
+         as text, the status rows (radio inputs drawn as 44 px rows), メモ,
+         and a 同人誌's 成人指定. Escape and キャンセル write nothing. -->
+    <dialog id="edit-sheet" class="edit-sheet" aria-labelledby="edit-sheet-title">
+      <form method="dialog" novalidate>
+        <div class="head">
+          <button type="button" class="cancel" data-i18n="cancel">キャンセル</button>
+          <h2 data-i18n="edit.heading">編集</h2>
+          <button type="submit" value="save" class="save primary" data-i18n="edit.save" disabled>
+            保存
+          </button>
+        </div>
+        <div class="scroll">
+          <div class="who">
+            <div class="text">
+              <p class="title" id="edit-sheet-title"></p>
+              <p class="imprint"></p>
+              <p class="isbn"></p>
+            </div>
+          </div>
+          <fieldset class="status">
+            <legend data-i18n="edit.status">状態</legend>
+            <p class="lead" data-i18n="edit.pendingHint" hidden>未定（新刊）</p>
+            <div class="group rows"></div>
+          </fieldset>
+          <fieldset class="note">
+            <legend><label for="edit-note" data-i18n="edit.note">メモ</label></legend>
+            <div class="group">
+              <textarea id="edit-note" name="note" rows="3" data-i18n-placeholder="edit.notePlaceholder"></textarea>
+            </div>
+            <p class="later" data-i18n="edit.noteLater" hidden>同期後に編集できます</p>
+          </fieldset>
+          <fieldset class="rating" hidden>
+            <legend>
+              <span data-i18n="edit.rating">成人指定</span>
+              <span class="tag" data-i18n="edit.unchecked" hidden>未確認</span>
+            </legend>
+            <div class="ratings"></div>
+          </fieldset>
+        </div>
+      </form>
+    </dialog>
+
     <!-- 「購入済みにする」 (entry-form.js; doujinshi-entry D12): the book, the
          purchase date (prefilled as the entry form's date is) and one tap to
          confirm. Escape cancels. -->

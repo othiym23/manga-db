@@ -343,6 +343,15 @@ function setStatus(card, status, list) {
   else line.remove();
 }
 
+// Marks a card (or 検索's 同人誌 row) as opening the card editor
+// (shop-card-edit D4): focusable, and announced as opening a dialog. app.js
+// opens the editor only for what is marked so: not a 新刊 card, a held,
+// owned or add card, or a 同人誌 still waiting to be sent.
+export function editable(el) {
+  el.tabIndex = 0;
+  el.setAttribute("aria-haspopup", "dialog");
+}
+
 // Sets the cart button as the status shows: 「カゴに入れる」, or 「カゴの中
 // ✓」 pressed (cart.js toggles it).
 function setCartButton(card, status) {
@@ -377,6 +386,7 @@ export function renderDoujinshiCard(row) {
     for (const button of card.querySelectorAll("button")) button.remove();
   } else {
     waiting.remove();
+    editable(card);
     setCartButton(card, row.status);
     if (!MARKABLE_BOUGHT.includes(row.status)) card.querySelector("button.bought").remove();
   }
@@ -600,6 +610,7 @@ export function renderCard(row, { list = false, named = [] } = {}) {
   }
   setStatus(card, row.status, list);
   setCartButton(card, row.status);
+  editable(card);
   applyLabels(card);
   // A stored 書影 always wins; Amazon's image stands in for a missing one.
   const { cover, mark } = rowImages("copy", row);

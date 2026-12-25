@@ -176,7 +176,20 @@ const settled = {
     { shop_pending_copy: [{ 個別資料_id: 30, status: "pending" }] }),
 };
 
-console.log(JSON.stringify({ replays, reapplied, settled }));
+// How 要確認 names a refused compare-and-set (app.js attentionText, through
+// i18n.js changeText), in both languages.
+const i18n = await import(new URL("i18n.js", `file://${process.argv[1]}`).href);
+const changes = {};
+for (const lang of ["ja", "en"]) {
+  i18n.setLang(lang);
+  changes[lang] = {
+    note: i18n.changeText("note", { from: null, to: "初版帯付き", actual: "別" }),
+    rating: i18n.changeText("rating", { from: "指定なし", to: "成人向け（性）", actual: null }),
+    status: i18n.changeText("status", { from: "want", to: "queued", actual: "purchased" }),
+  };
+}
+
+console.log(JSON.stringify({ replays, reapplied, settled, changes }));
 """
 
 
@@ -332,3 +345,16 @@ def test_settled(answers):
         "pendingYes": True,
         "pendingNo": False,
     }
+
+
+def test_attention_change_text(answers):
+    """A refused メモ or 成人指定 write names its field in 要確認, not a
+    status (Task 1 review; app.js attentionText)."""
+    c = answers["changes"]
+    assert c["ja"] == {
+        "note": {"change": "メモ：— → 初版帯付き", "actual": "別"},
+        "rating": {"change": "成人指定：指定なし → 成人向け（性）", "actual": "—"},
+        "status": {"change": "買いたい → 購入保留中", "actual": "購入済み"},
+    }
+    assert c["en"]["note"]["change"] == "Note: — → 初版帯付き"
+    assert c["en"]["status"]["change"] == "Want → Queued"

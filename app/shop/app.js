@@ -95,9 +95,10 @@ import {
   tidyMoney,
   toggleCart,
 } from "./cart.js";
+import { initEditor, openEditor, refreshEditor } from "./edit.js";
 import { isAdult, refusalField } from "./entry.js";
 import { initEntryForm, openBoughtSheet, openEntryForm, unmarkBought } from "./entry-form.js";
-import { applyLabels, currentLang, setLang, t } from "./i18n.js";
+import { applyLabels, changeText, currentLang, setLang, t } from "./i18n.js";
 import { all, del, get, keys, put } from "./idb.js";
 import {
   compareDoujinshi,
@@ -756,6 +757,55 @@ $("#app").addEventListener("click", async (event) => {
   await refreshResult();
   if (!$("#view-search").hidden) await renderSearch();
   await sync();
+});
+
+// The card editor (edit.js; shop-card-edit D4, D4a): a tap on a card, or on
+// 検索's 同人誌 row, marked as opening it (lists.js editable), that isn't on
+// its cover or mark (the full-size view keeps those), a control or a link.
+// A redraw that moves another card under the finger opens nothing (#457):
+// the copy under `pointerdown` is remembered, and a click on another copy is
+// ignored; a click with no press before it (assistive technology) opens.
+const EDIT_OPENER = 'article.card[aria-haspopup="dialog"], li[data-edit-copy][aria-haspopup="dialog"]';
+const NOT_EDIT = "img, button, a, input, label, select, textarea, summary, [role=button]";
+let pressedCopy; // undefined: no press since the last click; null: not on a card
+
+function editOpener(target) {
+  if (!(target instanceof Element) || target.closest(NOT_EDIT)) return null;
+  const opener = target.closest(EDIT_OPENER);
+  return opener && !opener.closest("#view-triage") ? opener : null;
+}
+
+const openerCopy = (opener) => Number(opener.dataset.editCopy ?? opener.dataset.copyId);
+
+$("#app").addEventListener("pointerdown", (event) => {
+  const opener = editOpener(event.target);
+  pressedCopy = opener ? openerCopy(opener) : null;
+});
+$("#app").addEventListener("click", (event) => {
+  const pressed = pressedCopy;
+  pressedCopy = undefined;
+  const opener = editOpener(event.target);
+  if (!opener) return;
+  const id = openerCopy(opener);
+  if (pressed !== undefined && pressed !== id) return;
+  openEditor(id, { from: opener });
+});
+$("#app").addEventListener("keydown", (event) => {
+  if (event.key !== "Enter" && event.key !== " ") return;
+  const opener = event.target instanceof Element && event.target.matches(EDIT_OPENER)
+    ? event.target
+    : null;
+  if (!opener || opener.closest("#view-triage")) return;
+  event.preventDefault();
+  openEditor(openerCopy(opener), { from: opener });
+});
+initEditor({
+  refresh: async () => {
+    await renderList();
+    await refreshResult();
+    if (!$("#view-search").hidden) await renderSearch();
+  },
+  send: () => sync(),
 });
 
 // The 会計 board. The store, time, currency, tax rate and 「価格は税抜」,
@@ -2009,6 +2059,7 @@ async function runPass(verdict, retry) {
   }
   setOffline(result.state === "offline");
   await renderList();
+  await refreshEditor(); // the open editor's copy, against the new rows (D11)
   // 新刊 follows the server after each pass that reached it, so also when
   // the network comes back (unified-app D3).
   if (panelShown === "triage" && appView) {
@@ -2086,9 +2137,11 @@ function attentionText(item) {
   }
   const field = item.kind === "doujinshi" ? refusalField(reason?.details) : null;
   if (field) return `${name}: ${t("entry.refused").replace("{field}", t(field))}`;
+  // A compare-and-set that found another value: a status, メモ or 成人指定
+  // (i18n.js changeText; shop-card-edit D7, D8).
   if (reason?.to !== undefined) {
-    const change = `${statusLabel(reason.from)} → ${statusLabel(reason.to)}`;
-    return `${name}: ${t("changedElsewhere")} (${change}; ${t("nowStatus")} ${statusLabel(reason.actual)})`;
+    const { change, actual } = changeText(item.kind, reason);
+    return `${name}: ${t("changedElsewhere")} (${change}; ${t("nowStatus")} ${actual})`;
   }
   // A clash of store, time and number: asks for the number, or says this
   // receipt may be recorded already (purchase-transaction-number D8).
