@@ -2542,8 +2542,16 @@ def test_card_editor_note(stack, world, shop_signed_in):
     expect(sheet).to_be_hidden()
     expect(card.locator(".note")).to_have_text(NOTE)
     _await_notes(page, stack, a1, NOTE)
-    muted = card.locator(".isbn").evaluate("(el) => getComputedStyle(el).color")
-    assert card.locator(".note").evaluate("(el) => getComputedStyle(el).color") == muted
+    # Read once the card's redraw after the pass is over: a detached card
+    # reports no colour, so the muted colour is retried and the note's
+    # compared with expect's retries.
+    muted = ""
+    for _ in range(50):
+        muted = card.locator(".isbn").evaluate("(el) => getComputedStyle(el).color")
+        if muted:
+            break
+        page.wait_for_timeout(100)
+    expect(card.locator(".note")).to_have_css("color", muted)
     # A note is cleared: NULL on the server, and no note on the card.
     card.locator(".title").click()
     expect(note).to_have_value(NOTE)
