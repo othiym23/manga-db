@@ -238,6 +238,12 @@ and scenarios, and reword any scenario the other change contradicts.
 (2026-12-22: till-safety and triage-robustness both modify "The app reopens on
 新刊 when it was shown last".)
 
+**Duplicate scenario headings after an archive.** An ADDED requirement's
+scenario may repeat a heading already in the main spec, which markdownlint
+refuses (MD024). After `openspec archive`, run `mise run check`; rename the new
+scenario in the main spec and the archived delta, and update the test docstrings
+that cite it (#542).
+
 ## Domain knowledge
 
 `docs/domain/` is the project's industry knowledge base and the source of truth
@@ -273,9 +279,14 @@ Read-only git commands are fine, but never run `git commit`, `git checkout`,
   (`feat(schema): …`).
 - **Finishing (overrides superpowers `finishing-a-development-branch`):**
   1. Squash or arrange the change's commits sensibly.
-  2. Rebase onto `main`.
+  2. Rebase onto `main`. A conflict in `app/shop/sw.js` is almost always
+     VERSION: don't resolve it by taking one side whole, since main's side drops
+     the branch's PRECACHE entries. Take the branch's file, then run
+     `mise run shop:version` (#541).
   3. Set a bookmark named `rei/<change-id>`.
-  4. **Ask before** running `jj git push` or moving `main` by hand.
+  4. **Ask before** running `jj git push` or moving `main` by hand. The hook
+     `.claude/hooks/check-before-push.sh` runs `mise run check` before any push
+     from Claude and refuses the push while it fails.
   5. Once the owner has asked for the PR (or said to merge), squash-merge it
      (`gh pr merge --squash`) as soon as CI passes.
 

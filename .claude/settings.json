@@ -12,6 +12,12 @@
           {
             "type": "command",
             "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/ndl-ask.sh"
+          },
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/check-before-push.sh",
+            "timeout": 300,
+            "statusMessage": "mise run check before push"
           }
         ]
       }
