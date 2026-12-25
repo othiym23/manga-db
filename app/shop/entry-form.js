@@ -15,6 +15,7 @@ import {
   defaultStatus,
   entryPayload,
   findDuplicate,
+  byRatingOrder,
   isAdult,
   iterationOf,
   kanaReading,
@@ -294,9 +295,7 @@ function drawDate() {
 }
 
 function drawRating() {
-  const ratings = [...data.ratings].sort(
-    (a, b) => a.jpro_code.localeCompare(b.jpro_code) || a.name.localeCompare(b.name),
-  );
+  const ratings = [...data.ratings].sort(byRatingOrder);
   $("#entry-rating .buttons").replaceChildren(
     ...ratings.map((r) =>
       el("button", {

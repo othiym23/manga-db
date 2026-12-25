@@ -1,14 +1,15 @@
 // The card editor (spec client/shopping-pwa: A tap on a card opens its
 // editor, The editor changes a copy's status, Some statuses are shown but
 // not changed in the editor, A discovered pending copy's status is a 新刊
-// decision, The editor changes a copy's メモ; change shop-card-edit, design
-// D1–D7). One <dialog id="edit-sheet">, reused for every card: the full
+// decision, The editor changes a copy's メモ, The editor changes a 同人誌's
+// 成人指定; change shop-card-edit, design D1–D8). One <dialog id="edit-sheet">, reused for every card: the full
 // title and the card's identifiers as text, the status as rows of radio
 // inputs, メモ and a 同人誌's 成人指定. Nothing is written until 保存, which
 // queues one write per changed field through the outbox, so the editor works
 // offline. Text is written with textContent only.
 import { snapshot } from "./cache.js";
 import { labelOf, toggleCart } from "./cart.js";
+import { byRatingOrder } from "./entry.js";
 import { applyLabels, t } from "./i18n.js";
 import { issueCode, titleNodes } from "./lists.js";
 import { resultCopy } from "./scan.js";
@@ -19,6 +20,7 @@ import {
   enqueueAll,
   noteValue,
   setLocalNote,
+  setLocalRating,
   setLocalStatus,
 } from "./sync.js";
 
@@ -44,9 +46,11 @@ const editable = (status, book) =>
 // sync pass.
 let hooks = { refresh: async () => {}, send: () => {} };
 
-// The open editor: {id, row, source, book, opened: {status, note}, return:
-// {root, selector}}, or null when closed. `opened` holds the values the
-// sheet opened with, which 保存 compares against (D3, D11).
+// The open editor: {id, row, source, book, opened: {status, note, rating},
+// ratings, unchecked, return: {root, selector}}, or null when closed.
+// `opened` holds the values the sheet opened with, which 保存 compares
+// against (D3, D11); for a 同人誌, `ratings` are the 成人指定 offered (D8)
+// and `unchecked` whether its 成人指定 is still marked unchecked.
 let state = null;
 let opening = false;
 
@@ -177,9 +181,52 @@ function chosenStatus() {
 // found only by the scan's lookup has nowhere on the device to keep it.
 const noteEditable = () => state.source !== null;
 
+// A 同人誌's 成人指定 (D8): the vocabulary the entry form loads, in its
+// order, and whether 同人誌_一覧 marks the 同人誌's 成人指定 unchecked
+// (成人指定_未確認; doujinshi_purchase_list doesn't carry the mark).
+async function readRating(row) {
+  const [ratings, list] = await Promise.all([snapshot("成人指定"), snapshot("同人誌_一覧")]);
+  const listed = list.find((r) => r["同人誌_id"] === row["同人誌_id"]);
+  return {
+    ratings: [...ratings].sort(byRatingOrder),
+    unchecked: listed?.["成人指定_未確認"] === true,
+  };
+}
+
+// The 成人指定 section is shown, and edited, for a 同人誌 once the device
+// holds the vocabulary.
+const ratingEditable = () => !state.book && state.ratings.length > 0;
+
+// The 成人指定 section (D8): one button per rating, labelled by its
+// informal_name, the 同人誌's pressed; 「未確認」 beside the legend while
+// unchecked (Gate 2).
+function drawRating() {
+  const fieldset = $("#edit-sheet fieldset.rating");
+  fieldset.hidden = !ratingEditable();
+  fieldset.querySelector(".tag").hidden = !state.unchecked;
+  fieldset.querySelector(".ratings").replaceChildren(
+    ...state.ratings.map((rating) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.dataset.rating = rating.name;
+      button.setAttribute("aria-pressed", String(rating.name === state.opened.rating));
+      button.textContent = rating.informal_name;
+      return button;
+    }),
+  );
+}
+
+// The 成人指定 chosen in the sheet, or the one it opened with.
+function chosenRating() {
+  return (
+    $('#edit-sheet .ratings button[aria-pressed="true"]')?.dataset.rating ?? state.opened.rating
+  );
+}
+
 // 保存 is enabled only while something differs from what the sheet opened
 // with, so opening and closing writes nothing (D3). An all-blank メモ is
-// null, as stored (D7).
+// null, as stored (D7). An unchecked 成人指定 is a change even when it is
+// the same: 保存 writes it back, which confirms it (Gate 2).
 function changes() {
   if (!state) return {};
   const found = {};
@@ -187,11 +234,27 @@ function changes() {
   if (status !== state.opened.status) found.status = status;
   const note = noteValue($("#edit-note").value);
   if (noteEditable() && note !== state.opened.note) found.note = note;
+  if (ratingEditable()) {
+    const rating = chosenRating();
+    if (rating !== state.opened.rating || state.unchecked) found.rating = rating;
+  }
   return found;
 }
 
+// 保存 reads 「確認」 while the only write would be the unchecked 成人指定,
+// unchanged (Gate 3, small point). The label is replaced only when it
+// changes: the textarea's `change` fires as a press on 保存 blurs it, and
+// WebKit drops the click when the pressed text node is replaced in between.
 function refreshSave() {
-  $("#edit-sheet button.save").disabled = Object.keys(changes()).length === 0;
+  const found = changes();
+  const keys = Object.keys(found);
+  const button = $("#edit-sheet button.save");
+  button.disabled = keys.length === 0;
+  const confirm = keys.length === 1 && state && found.rating === state.opened.rating;
+  const key = confirm ? "edit.confirm" : "edit.save";
+  if (button.dataset.i18n === key) return;
+  button.dataset.i18n = key;
+  button.textContent = t(key);
 }
 
 // The sheet's height follows the visual viewport, so the on-screen keyboard
@@ -231,12 +294,21 @@ export async function openEditor(copyId, { from = null } = {}) {
     if (!found) return false;
     const { row, source } = found;
     const book = row["同人誌_id"] == null;
+    const { ratings, unchecked } = book
+      ? { ratings: [], unchecked: false }
+      : await readRating(row);
     state = {
       id: copyId,
       row,
       source,
       book,
-      opened: { status: row.status, note: noteValue(row.notes) },
+      opened: {
+        status: row.status,
+        note: noteValue(row.notes),
+        rating: book ? null : row["成人指定"],
+      },
+      ratings,
+      unchecked,
       return: returnPlace(from),
     };
     applyLabels(dialog);
@@ -244,12 +316,12 @@ export async function openEditor(copyId, { from = null } = {}) {
     drawWho(row, book, from);
     drawStatus();
     // メモ (D7), read-only with 「同期後に編集できます」 for a copy in none
-    // of the editor's sources (D4b). 成人指定 is wired by plan Task 6.
+    // of the editor's sources (D4b); then a 同人誌's 成人指定 (D8).
     const note = $("#edit-note");
     note.value = row.notes ?? "";
     note.readOnly = !noteEditable();
     $("#edit-sheet fieldset.note .later").hidden = noteEditable();
-    $("#edit-sheet fieldset.rating").hidden = true;
+    drawRating();
     refreshSave();
     fitViewport();
     window.visualViewport?.addEventListener("resize", fitViewport);
@@ -264,18 +336,22 @@ export async function openEditor(copyId, { from = null } = {}) {
   }
 }
 
-// Queues the sheet's changes (D3, D6, D7) in one outbox transaction, in the
-// order status, メモ, applied on the device at once. The status goes through
+// Queues the sheet's changes (D3, D6–D8) in one outbox transaction, in the
+// order status, メモ, 成人指定, applied on the device at once. The status goes through
 // the existing `status` compare-and-set; a pending copy's through
 // `pending_status`, a 新刊 decision when discovery found it. Either way a
 // copy in no list's snapshot (a pending book) joins shop_copy, as cart.js's
 // toggleCart does, and leaves shop_pending_copy. The decision keeps the row
 // in meta.row, so REAPPLY (applyDecision) puts it back in shop_copy after a
 // refresh while it is still queued. メモ is the `note` compare-and-set, set
-// locally in every source that holds the copy.
+// locally in every source that holds the copy. A 同人誌's 成人指定 is the
+// `rating` compare-and-set (D8), from = to when an unchecked one is only
+// confirmed; set locally on every row of the 同人誌, with its label
+// (informal_name, kept in meta for REAPPLY), so its covers re-blur or
+// un-blur at the redraw.
 async function save() {
-  const { status, note } = changes();
-  if (status === undefined && note === undefined) return false;
+  const { status, note, rating } = changes();
+  if (status === undefined && note === undefined && rating === undefined) return false;
   const { id, row } = state;
   const label = labelOf(row);
   const items = [];
@@ -307,6 +383,16 @@ async function save() {
     // The attention line reads 「メモ：A → B」 under the copy's title (meta.label).
     items.push({ kind: "note", payload: { id, from: state.opened.note, to: note }, meta: { label } });
     applies.push((tx) => setLocalNote(tx, id, note));
+  }
+  if (rating !== undefined) {
+    const doujinshiId = row["同人誌_id"];
+    const informal = state.ratings.find((r) => r.name === rating)?.informal_name;
+    items.push({
+      kind: "rating",
+      payload: { doujinshi_id: doujinshiId, from: state.opened.rating, to: rating, label },
+      meta: { label, informal },
+    });
+    applies.push((tx) => setLocalRating(tx, doujinshiId, rating, informal));
   }
   await enqueueAll(items, (tx, entries) => applies.forEach((apply, i) => apply(tx, entries[i])));
   return true;
@@ -379,6 +465,15 @@ export function initEditor(given) {
   // A failure (not queued: a quota error, say) reaches the app's
   // unhandledrejection message; the button is enabled again to retry.
   dialog.querySelector("fieldset.status button.out").addEventListener("click", takeOutOfCart);
+  // A 成人指定 button presses itself and releases the others (D8).
+  dialog.querySelector("fieldset.rating .ratings").addEventListener("click", (event) => {
+    const chosen = event.target.closest("button[data-rating]");
+    if (!chosen) return;
+    for (const button of dialog.querySelectorAll(".ratings button[data-rating]")) {
+      button.setAttribute("aria-pressed", String(button === chosen));
+    }
+    refreshSave();
+  });
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     const button = dialog.querySelector("button.save");

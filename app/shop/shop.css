@@ -1104,8 +1104,20 @@ button.cover-blur[aria-pressed="false"] img {
   font-size: 0.9rem;
 }
 
+/* 「未確認」 beside 成人指定 while the 同人誌's rating is unchecked (Gate 2). */
 #edit-sheet legend .tag {
   margin-inline-start: 0.4rem;
+  padding: 0 0.4rem;
+  border: 1px solid currentColor;
+  border-radius: var(--control-radius);
+  font-size: 0.8rem;
+}
+
+/* The 成人指定 buttons (D8), as the entry form's: they wrap at 320 px. */
+#edit-sheet .ratings {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
 }
 
 #edit-sheet .lead,

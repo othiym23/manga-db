@@ -2451,8 +2451,9 @@ def test_card_editor_cart(stack, world, shop_signed_in):
 NOTE = "初版帯付きを探す"
 
 # The sheet against the visual viewport (once the page is resized, the
-# on-screen keyboard's stand-in): its height and 保存's edges, and whether
-# the sheet is no taller than the viewport with 保存 inside it.
+# on-screen keyboard's stand-in): its height, its bottom edge and 保存's
+# edges, and whether the sheet is no taller than the viewport, its bottom
+# not below the viewport's (behind the keyboard), with 保存 inside it.
 SHEET_FIT = """() => {
   const viewport = window.visualViewport;
   const top = viewport.offsetTop;
@@ -2461,21 +2462,24 @@ SHEET_FIT = """() => {
   const save = document.querySelector("#edit-sheet button.save").getBoundingClientRect();
   return {
     viewport: viewport.height,
+    viewportBottom: bottom,
     sheet: sheet.height,
+    sheetBottom: sheet.bottom,
     saveTop: save.top,
     saveBottom: save.bottom,
-    fits: sheet.height <= viewport.height + 0.5 && save.top >= top - 0.5
-      && save.bottom <= bottom + 0.5,
+    fits: sheet.height <= viewport.height + 0.5 && sheet.bottom <= bottom + 0.5
+      && save.top >= top - 0.5 && save.bottom <= bottom + 0.5,
   };
 }"""
 
 
 # iOS's on-screen keyboard, as the page sees it: the visual viewport 500 px
-# tall at the layout viewport's top, announced by its `resize`; and gone.
-KEYBOARD_UP = """() => {
+# tall, `top` px down the layout viewport (iOS pans it to keep the focused
+# field in view), announced by its `resize`; and gone.
+KEYBOARD_UP = """(top) => {
   const viewport = window.visualViewport;
   Object.defineProperty(viewport, "height", { configurable: true, get: () => 500 });
-  Object.defineProperty(viewport, "offsetTop", { configurable: true, get: () => 0 });
+  Object.defineProperty(viewport, "offsetTop", { configurable: true, get: () => top });
   viewport.dispatchEvent(new Event("resize"));
 }"""
 KEYBOARD_DOWN = """() => {
@@ -2572,13 +2576,16 @@ def test_card_editor_note(stack, world, shop_signed_in):
     assert _notes(stack, a1) == "B"
     # The keyboard: メモ focused on a phone. As iOS's keyboard does, the
     # visual viewport shrinks to 500 px while the layout viewport (and `vh`)
-    # stays 844 px; then the page itself is resized to 500 px.
+    # stays 844 px, at its top and then panned 100 px down; then the page
+    # itself is resized to 500 px.
     page.set_viewport_size({"width": 390, "height": 844})
     try:
         card.locator(".title").click()
         expect(sheet).to_be_visible()
         note.focus()
-        page.evaluate(KEYBOARD_UP)
+        page.evaluate(KEYBOARD_UP, 0)
+        _sheet_fits(page)
+        page.evaluate(KEYBOARD_UP, 100)
         _sheet_fits(page)
         page.evaluate(KEYBOARD_DOWN)
         page.set_viewport_size({"width": 390, "height": 500})
@@ -2626,6 +2633,102 @@ def _unmark_loaded(stack) -> None:
                 "AND target_key = %s::jsonb",
                 (json.dumps(key),),
             )
+
+
+def _rating(stack, book_id: int) -> tuple[str, bool]:
+    """A 同人誌's 成人指定, and whether it is still marked unchecked."""
+    with psycopg.connect(stack["dsn"]) as conn:
+        return conn.execute(
+            "SELECT d.成人指定, EXISTS (SELECT 1 FROM 同人誌_成人指定_未確認 m "
+            "WHERE m.同人誌_id = d.id) FROM 同人誌 d WHERE d.id = %s",
+            (book_id,),
+        ).fetchone()
+
+
+def _await_rating(
+    page, stack, book_id: int, expected: tuple[str, bool], timeout: float = 15
+) -> None:
+    """Polls the database until the 同人誌's (成人指定, unchecked) is
+    `expected`, through the page (as _await_status)."""
+    deadline = time.monotonic() + timeout
+    while (got := _rating(stack, book_id)) != expected:
+        assert time.monotonic() < deadline, (
+            book_id,
+            got,
+            expected,
+            _device_queues(page),
+        )
+        page.wait_for_timeout(200)
+
+
+def test_card_editor_rating(stack, world, doujinshi, shop_signed_in):
+    """Scenario (client/shopping-pwa: The editor changes a 同人誌's 成人指定)
+    Marked adult: an unchecked All ages 同人誌 set to R-18 is 成人向け（性）
+    on the server and no longer unchecked, and its market card's cover is
+    blurred without a reload. Also Gate 2's confirm rule: an unchecked
+    成人指定 shows 「未確認」 and 保存 (reading 「確認」, Gate 3) is enabled
+    with no change; saved unchanged, it is no longer unchecked."""
+    page = shop_signed_in
+    _doujinshi_covers(stack, doujinshi)  # want: All ages; pending: R-18
+    want, pending = doujinshi["want"], doujinshi["pending"]
+    with psycopg.connect(stack["dsn"]) as conn:
+        for book in (doujinshi["want_book"], doujinshi["pending_book"]):
+            conn.execute(
+                "INSERT INTO 同人誌_成人指定_未確認 (同人誌_id) VALUES (%s)", (book,)
+            )
+    _fresh(page)
+    _preset(page, "market")
+    sheet = _sheet(page)
+    rating = sheet.locator("fieldset.rating")
+    save = sheet.locator("button.save")
+    card = _card(page, want)
+    expect(card.locator("img.cover")).to_be_visible()
+    assert not _blurred(page, card)
+    # Unchecked: 「未確認」, the four ratings by their labels, All ages chosen,
+    # and 保存 enabled as 「確認」 with nothing changed.
+    card.locator(".title").click()
+    expect(sheet).to_be_visible()
+    expect(rating).to_be_visible()
+    expect(rating.locator(".tag")).to_have_text("未確認")
+    buttons = rating.locator(".ratings button")
+    r18 = rating.locator(f'button[data-rating="{R18}"]')
+    all_ages = rating.locator('button[data-rating="指定なし"]')
+    expect(buttons).to_have_text(["All ages", "R-15", "R-18", "R-18G"])
+    expect(all_ages).to_have_attribute("aria-pressed", "true")
+    expect(save).to_be_enabled()
+    expect(save).to_have_text("確認")
+    # Marked adult: R-18 chosen, 保存 reads 保存, and the cover blurs at once.
+    r18.click()
+    expect(r18).to_have_attribute("aria-pressed", "true")
+    expect(all_ages).to_have_attribute("aria-pressed", "false")
+    expect(save).to_have_text("保存")
+    save.click()
+    expect(sheet).to_be_hidden()
+    expect(
+        card.locator('button.cover-blur[aria-pressed="false"] img.cover')
+    ).to_be_visible()
+    assert _blurred(page, card)
+    _await_rating(page, stack, doujinshi["want_book"], (R18, False))
+    # Reopened: checked now, so no 「未確認」 and nothing to save; R-18 chosen.
+    card.locator(".title").click()
+    expect(sheet).to_be_visible()
+    expect(rating.locator(".tag")).to_be_hidden()
+    expect(r18).to_have_attribute("aria-pressed", "true")
+    expect(save).to_be_disabled()
+    expect(save).to_have_text("保存")
+    sheet.locator("button.cancel").click()
+    expect(sheet).to_be_hidden()
+    # A second unchecked 同人誌 (R-18), confirmed with no change: no longer
+    # unchecked, 成人指定 unchanged.
+    _card(page, pending).locator(".title").click()
+    expect(sheet).to_be_visible()
+    expect(rating.locator(".tag")).to_be_visible()
+    expect(r18).to_have_attribute("aria-pressed", "true")
+    expect(save).to_have_text("確認")
+    save.click()
+    expect(sheet).to_be_hidden()
+    _await_rating(page, stack, doujinshi["pending_book"], (R18, False))
+    expect(_pending(page)).to_have_text("0")
 
 
 def test_card_editor_pending(stack, world, no_candidates, shop_signed_in):

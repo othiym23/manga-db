@@ -124,14 +124,17 @@ const world = () => ({
   shop_copy: { rows: [{ 個別資料_id: 10, status: "want", notes: "古い" },
     { 個別資料_id: 11, status: "want", notes: "他" }] },
   doujinshi_purchase_list: { rows: [
-    { 個別資料_id: 20, 同人誌_id: 5, status: "want", notes: null, 成人指定: "指定なし" },
-    { 個別資料_id: 21, 同人誌_id: 5, status: "queued", notes: null, 成人指定: "指定なし" },
-    { 個別資料_id: 22, 同人誌_id: 6, status: "want", notes: null, 成人指定: "指定なし" }] },
+    { 個別資料_id: 20, 同人誌_id: 5, status: "want", notes: null, 成人指定: "指定なし",
+      informal_name: "All ages" },
+    { 個別資料_id: 21, 同人誌_id: 5, status: "queued", notes: null, 成人指定: "指定なし",
+      informal_name: "All ages" },
+    { 個別資料_id: 22, 同人誌_id: 6, status: "want", notes: null, 成人指定: "指定なし",
+      informal_name: "All ages" }] },
   shop_pending_copy: { rows: [{ 個別資料_id: 30, status: "pending", notes: null,
     体現形_id: 3, 著作の優先タイトル: "本", isbn: "9784000000000" }] },
   同人誌_一覧: { rows: [
-    { 同人誌_id: 5, 成人指定: "指定なし", 成人指定_未確認: true },
-    { 同人誌_id: 6, 成人指定: "指定なし", 成人指定_未確認: true }] },
+    { 同人誌_id: 5, 成人指定: "指定なし", informal_name: "All ages", 成人指定_未確認: true },
+    { 同人誌_id: 6, 成人指定: "指定なし", informal_name: "All ages", 成人指定_未確認: true }] },
 });
 const noteBook = world();
 sync.REAPPLY.note?.(fakeTx(noteBook), { id: 10, from: "古い", to: "新しい" });
@@ -140,7 +143,8 @@ sync.REAPPLY.note?.(fakeTx(notePending), { id: 30, from: null, to: "帯" });
 const noteCleared = world();
 sync.setLocalNote?.(fakeTx(noteCleared), 10, " \n ");
 const rated = world();
-sync.REAPPLY.rating?.(fakeTx(rated), { doujinshi_id: 5, from: "指定なし", to: "成人向け（性）" });
+sync.REAPPLY.rating?.(fakeTx(rated), { doujinshi_id: 5, from: "指定なし", to: "成人向け（性）" },
+  { meta: { informal: "R-18" } });
 const decided = world();
 sync.REAPPLY.pending_status?.(fakeTx(decided), { copy_id: 30, to: "want" },
   { meta: { row: decided.shop_pending_copy.rows[0] } });
@@ -317,14 +321,27 @@ def test_local_applies(answers):
     assert a["notePending"] == "帯"  # D4b: shop_pending_copy too
     assert a["noteCleared"] is None
     # Every row of that 同人誌, and 同人誌_一覧 no longer unchecked.
-    assert [row["成人指定"] for row in a["rated"]["wanted"]] == [
-        "成人向け（性）",
-        "成人向け（性）",
-        "指定なし",
+    # The rating's label (informal_name, from the entry's meta) goes with it.
+    assert [
+        (row["成人指定"], row["informal_name"]) for row in a["rated"]["wanted"]
+    ] == [
+        ("成人向け（性）", "R-18"),
+        ("成人向け（性）", "R-18"),
+        ("指定なし", "All ages"),
     ]
     assert a["rated"]["list"] == [
-        {"同人誌_id": 5, "成人指定": "成人向け（性）", "成人指定_未確認": False},
-        {"同人誌_id": 6, "成人指定": "指定なし", "成人指定_未確認": True},
+        {
+            "同人誌_id": 5,
+            "成人指定": "成人向け（性）",
+            "informal_name": "R-18",
+            "成人指定_未確認": False,
+        },
+        {
+            "同人誌_id": 6,
+            "成人指定": "指定なし",
+            "informal_name": "All ages",
+            "成人指定_未確認": True,
+        },
     ]
     # As applyDecision for a kept decision: out of pending, into shop_copy.
     assert a["decided"]["pending"] == []

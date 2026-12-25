@@ -207,8 +207,11 @@ export function setLocalNote(t, id, notes) {
 // inside transaction `t` (over "snapshot"); in 同人誌_一覧 it is no longer
 // unchecked, as the server's clear_unchecked_rating trigger makes it
 // (shop-card-edit D8). Views compute "adult" from the name, so a redraw
-// re-blurs. The `rating` kind's local apply and REAPPLY.rating.
-export function setLocalRating(t, doujinshiId, name) {
+// re-blurs. `informal`, the rating's label (成人指定.informal_name), is
+// kept in step on every row when given, so the sheet shows the new label
+// before the next refresh. The `rating` kind's local apply and
+// REAPPLY.rating (which takes it from the entry's meta.informal).
+export function setLocalRating(t, doujinshiId, name, informal) {
   for (const source of ["doujinshi_purchase_list", "同人誌_一覧"]) {
     const list = source === "同人誌_一覧";
     changeSource(t, source, (entry) => {
@@ -217,6 +220,10 @@ export function setLocalRating(t, doujinshiId, name) {
         if (row["同人誌_id"] !== doujinshiId) continue;
         if (row["成人指定"] !== name) {
           row["成人指定"] = name;
+          changed = true;
+        }
+        if (informal !== undefined && row.informal_name !== informal) {
+          row.informal_name = informal;
           changed = true;
         }
         if (list && row["成人指定_未確認"] !== false) {
@@ -829,7 +836,8 @@ export const REAPPLY = {
   bought: (t, { id, to }) => setLocalStatus(t, id, to),
   unbought: applyUnbought,
   note: (t, { id, to }) => setLocalNote(t, id, to),
-  rating: (t, { doujinshi_id, to }) => setLocalRating(t, doujinshi_id, to),
+  rating: (t, { doujinshi_id, to }, entry) =>
+    setLocalRating(t, doujinshi_id, to, entry?.meta?.informal),
   // As a kept 新刊 decision (shop-card-edit D6).
   pending_status: (t, { copy_id, to }, entry) =>
     applyDecision(t, { copy_id, decision: to }, entry),
