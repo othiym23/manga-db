@@ -284,7 +284,9 @@ Read-only git commands are fine, but never run `git commit`, `git checkout`,
      the branch's PRECACHE entries. Take the branch's file, then run
      `mise run shop:version` (#541).
   3. Set a bookmark named `rei/<change-id>`.
-  4. **Ask before** running `jj git push` or moving `main` by hand.
+  4. **Ask before** running `jj git push` or moving `main` by hand. The hook
+     `.claude/hooks/check-before-push.sh` runs `mise run check` before any push
+     from Claude and refuses the push while it fails.
   5. Once the owner has asked for the PR (or said to merge), squash-merge it
      (`gh pr merge --squash`) as soon as CI passes.
 
