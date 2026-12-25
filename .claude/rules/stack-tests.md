@@ -17,3 +17,11 @@ locally every time and fails there (PR #541, 2026-12-25).
 - `page.set_viewport_size` also shrinks `100vh`, so it can't tell `vh` from
   `visualViewport` sizing. To model the iOS keyboard, override
   `visualViewport.height`/`offsetTop` on the instance and keep the page size.
+
+## How the stacks run
+
+Each pytest process (xdist worker) brings up its own stack on free ports
+(`STACK_API_PORT`, `STACK_DB_PORT` pin them), so stacks from two checkouts run
+side by side; `STACK_WORKERS` sets how many the task runs (default 2). Each test
+file runs whole on one stack (`--dist loadfile`): split across stacks, the shop
+tests' timing races failed a different test on every CI run (PR #452).
