@@ -64,7 +64,7 @@ be reported as needing attention, and SHALL NOT be changed.
   network returns
 - **THEN** the copy is `queued` on the server, and no write is waiting
 
-#### Scenario: Changed elsewhere
+#### Scenario: A status changed elsewhere
 
 - **WHEN** the owner, offline, changes a `queued` copy to 買いたい, and the copy
   is set to `purchased` elsewhere before the write is sent
@@ -86,7 +86,7 @@ SHALL say that the copy must be taken out of the cart first, and SHALL offer
 「カゴの中 ✓」 on its card does, and leaves the editor open with the status
 choices. The editor's other fields SHALL stay editable.
 
-#### Scenario: In the cart
+#### Scenario: A copy in the cart
 
 - **WHEN** the owner opens the editor of a copy that is `in cart`
 - **THEN** the editor shows カゴの中 with no status choices and says to take it

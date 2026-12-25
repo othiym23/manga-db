@@ -21,9 +21,9 @@ One item per plan task (`plan.md`).
 
 ## 3. Verify
 
-- [ ] 3.1 Checks, check:stack, the scenario → test table and the #423 labels
+- [x] 3.1 Checks, check:stack, the scenario → test table and the #423 labels
       (plan Task 7)
-- [ ] 3.2 Deployed to euterpe (`deploy:sync`), smoke passes
-- [ ] 3.3 Gate 4 on the iPhone, including: メモ focused, 保存 visible above the
+- [x] 3.2 Deployed to euterpe (`deploy:sync`), smoke passes
+- [x] 3.3 Gate 4 on the iPhone, including: メモ focused, 保存 visible above the
       keyboard
-- [ ] 3.4 Archive with `/opsx:archive`
+- [x] 3.4 Archive with `/opsx:archive`
