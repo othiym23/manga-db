@@ -11,13 +11,13 @@ One item per plan task (`plan.md`).
 
 ## 2. Implementation (red first)
 
-- [ ] 2.1 The note, rating and pending_status writes, with unit tests (plan
+- [x] 2.1 The note, rating and pending_status writes, with unit tests (plan
       Task 1)
-- [ ] 2.2 The editor sheet, opening it, and status (plan Task 2)
-- [ ] 2.3 In the cart, and pending copies (plan Task 3)
-- [ ] 2.4 メモ, on the sheet and the card (plan Task 4)
-- [ ] 2.5 成人指定, with the unchecked confirm (plan Task 5)
-- [ ] 2.6 Undo, leaving the list, and a copy gone while open (plan Task 6)
+- [x] 2.2 The editor sheet, opening it, and status (plan Task 2)
+- [x] 2.3 In the cart, and pending copies (plan Task 3)
+- [x] 2.4 メモ, on the sheet and the card (plan Task 4)
+- [x] 2.5 成人指定, with the unchecked confirm (plan Task 5)
+- [x] 2.6 Undo, leaving the list, and a copy gone while open (plan Task 6)
 
 ## 3. Verify
 
