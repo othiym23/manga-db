@@ -37,6 +37,9 @@
   /* The card editor's height, set on #edit-sheet by edit.js from the visual
      viewport (shop-card-edit D1); the whole viewport before it is set. */
   --edit-height: 100%;
+  /* Its gap above the layout viewport's bottom: the part the on-screen
+     keyboard covers, set beside it. */
+  --edit-bottom: 0px;
   font-family:
     -apple-system, "Hiragino Sans", "Hiragino Kaku Gothic ProN", system-ui,
     sans-serif;
@@ -643,6 +646,14 @@ select {
   color: var(--muted);
 }
 
+/* A copy's メモ, in full and muted, under its ISBN (shop-card-edit D12):
+   its own line breaks kept. */
+.card .note {
+  color: var(--muted);
+  font-size: 0.85rem;
+  white-space: pre-wrap;
+}
+
 /* A copy's status reads as text, not as a button (D9, #333). */
 .card .status {
   margin-top: 0.3rem;
@@ -963,12 +974,13 @@ button.cover-blur[aria-pressed="false"] img {
 }
 
 /* The card editor (shop-card-edit D1, D2; Claude Design's comps): on a
-   phone, full width from the bottom, no taller than the visual viewport
-   (--edit-height, set by edit.js, so the keyboard shrinks it); from 700 px
+   phone, full width from the visual viewport's bottom (--edit-bottom) and
+   no taller than it (--edit-height), both set by edit.js from
+   visualViewport, so the keyboard shrinks it; from 700 px
    wide (the iPad, and its split) centred, at most 480 px. The header stays
    put while the body scrolls. */
 #edit-sheet {
-  inset: auto 0 0;
+  inset: auto 0 var(--edit-bottom);
   width: 100%;
   max-width: none;
   max-height: var(--edit-height);
@@ -992,7 +1004,7 @@ button.cover-blur[aria-pressed="false"] img {
 
 @media (min-width: 700px) {
   #edit-sheet {
-    inset: 0;
+    inset: 0 0 var(--edit-bottom);
     width: min(480px, calc(100vw - 2rem));
     max-height: min(var(--edit-height), calc(100% - 2rem));
     margin: auto;

@@ -2430,9 +2430,9 @@ def test_card_editor_cart(stack, world, shop_signed_in):
     expect(off).to_contain_text("カゴの中")
     expect(off).to_contain_text("カゴから出してから変更できます")
     expect(sheet.locator('input[name="status"]:enabled')).to_have_count(0)
-    # メモ isn't shut by the cart (plan Task 4 makes it editable for every copy).
+    # メモ isn't shut by the cart.
     expect(sheet.locator("fieldset.note")).to_be_visible()
-    expect(page.locator("#edit-note")).to_be_enabled()
+    expect(page.locator("#edit-note")).to_be_editable()
     out = sheet.get_by_role("button", name="カゴから出す", exact=True)
     out.click()
     _await_status(page, stack, queued, "queued")
@@ -2446,6 +2446,148 @@ def test_card_editor_cart(stack, world, shop_signed_in):
     sheet.locator("button.cancel").click()
     expect(sheet).to_be_hidden()
     expect(_cart_button(page, queued)).to_have_attribute("aria-pressed", "false")
+
+
+NOTE = "初版帯付きを探す"
+
+# The sheet against the visual viewport (once the page is resized, the
+# on-screen keyboard's stand-in): its height and 保存's edges, and whether
+# the sheet is no taller than the viewport with 保存 inside it.
+SHEET_FIT = """() => {
+  const viewport = window.visualViewport;
+  const top = viewport.offsetTop;
+  const bottom = top + viewport.height;
+  const sheet = document.getElementById("edit-sheet").getBoundingClientRect();
+  const save = document.querySelector("#edit-sheet button.save").getBoundingClientRect();
+  return {
+    viewport: viewport.height,
+    sheet: sheet.height,
+    saveTop: save.top,
+    saveBottom: save.bottom,
+    fits: sheet.height <= viewport.height + 0.5 && save.top >= top - 0.5
+      && save.bottom <= bottom + 0.5,
+  };
+}"""
+
+
+# iOS's on-screen keyboard, as the page sees it: the visual viewport 500 px
+# tall at the layout viewport's top, announced by its `resize`; and gone.
+KEYBOARD_UP = """() => {
+  const viewport = window.visualViewport;
+  Object.defineProperty(viewport, "height", { configurable: true, get: () => 500 });
+  Object.defineProperty(viewport, "offsetTop", { configurable: true, get: () => 0 });
+  viewport.dispatchEvent(new Event("resize"));
+}"""
+KEYBOARD_DOWN = """() => {
+  const viewport = window.visualViewport;
+  delete viewport.height;
+  delete viewport.offsetTop;
+  viewport.dispatchEvent(new Event("resize"));
+}"""
+
+
+def _sheet_fits(page) -> None:
+    """The sheet is no taller than the visual viewport, and 保存 is inside
+    it; on a timeout the assertion says what the sheet measured."""
+    try:
+        page.wait_for_function(f"() => ({SHEET_FIT})().fits", timeout=5000)
+    except PlaywrightTimeoutError:
+        pass
+    fit = page.evaluate(SHEET_FIT)
+    assert fit["fits"], fit
+
+
+def _notes(stack, copy_id: int) -> str | None:
+    with psycopg.connect(stack["dsn"]) as conn:
+        row = conn.execute(
+            "SELECT notes FROM 個別資料 WHERE id = %s", (copy_id,)
+        ).fetchone()
+    return row[0]
+
+
+def _await_notes(
+    page, stack, copy_id: int, notes: str | None, timeout: float = 15
+) -> None:
+    """Polls the database until the copy's メモ is `notes`, through the page
+    (as _await_status)."""
+    deadline = time.monotonic() + timeout
+    while (got := _notes(stack, copy_id)) != notes:
+        assert time.monotonic() < deadline, (copy_id, got, notes, _device_queues(page))
+        page.wait_for_timeout(200)
+
+
+def test_card_editor_note(stack, world, shop_signed_in):
+    """Scenarios (client/shopping-pwa: The editor changes a copy's メモ) A note
+    is added; A note is cleared; A note changed elsewhere. Also (Gate 3 fix 3,
+    Review Focus 5) with メモ focused and the viewport shrunk as the keyboard
+    shrinks it, the sheet is no taller than the visual viewport, and 保存 is
+    inside it."""
+    page = shop_signed_in
+    context = page.context
+    _fresh(page)
+    a1 = world["a1"]
+    sheet = _sheet(page)
+    note = page.locator("#edit-note")
+    card = _card(page, a1)
+    # A note is added: on the server, and on the card in muted text.
+    card.locator(".title").click()
+    expect(note).to_be_editable()
+    expect(note).to_have_value("")
+    note.fill(NOTE)
+    sheet.locator("button.save").click()
+    expect(sheet).to_be_hidden()
+    expect(card.locator(".note")).to_have_text(NOTE)
+    _await_notes(page, stack, a1, NOTE)
+    muted = card.locator(".isbn").evaluate("(el) => getComputedStyle(el).color")
+    assert card.locator(".note").evaluate("(el) => getComputedStyle(el).color") == muted
+    # A note is cleared: NULL on the server, and no note on the card.
+    card.locator(".title").click()
+    expect(note).to_have_value(NOTE)
+    note.fill("")
+    sheet.locator("button.save").click()
+    expect(sheet).to_be_hidden()
+    _await_notes(page, stack, a1, None)
+    expect(card.locator(".note")).to_have_count(0)
+    # A note changed elsewhere: written offline and changed on the server
+    # before it is sent. The server's is kept, and the write is in 要確認.
+    _sync_idle(page)
+    context.set_offline(True)
+    try:
+        card.locator(".title").click()
+        expect(note).to_have_value("")
+        note.fill("A")
+        sheet.locator("button.save").click()
+        expect(sheet).to_be_hidden()
+        expect(_pending(page)).to_have_text("1")
+        expect(card.locator(".note")).to_have_text("A")
+        with psycopg.connect(stack["dsn"]) as conn:
+            conn.execute("UPDATE 個別資料 SET notes = 'B' WHERE id = %s", (a1,))
+    finally:
+        context.set_offline(False)
+    _from_menu(page, "#send")
+    item = page.locator("#attention li", has_text=f"{TITLE}A")
+    expect(item).to_contain_text("メモ：— → A")
+    expect(item).to_contain_text("B")
+    expect(_pending(page)).to_have_text("0")
+    assert _notes(stack, a1) == "B"
+    # The keyboard: メモ focused on a phone. As iOS's keyboard does, the
+    # visual viewport shrinks to 500 px while the layout viewport (and `vh`)
+    # stays 844 px; then the page itself is resized to 500 px.
+    page.set_viewport_size({"width": 390, "height": 844})
+    try:
+        card.locator(".title").click()
+        expect(sheet).to_be_visible()
+        note.focus()
+        page.evaluate(KEYBOARD_UP)
+        _sheet_fits(page)
+        page.evaluate(KEYBOARD_DOWN)
+        page.set_viewport_size({"width": 390, "height": 500})
+        _sheet_fits(page)
+        expect(note).to_be_focused()
+        page.keyboard.press("Escape")
+        expect(sheet).to_be_hidden()
+    finally:
+        page.set_viewport_size(SHOP_VIEWPORT)
 
 
 # Marks a copy's 体現形 as loaded from Airtable (ingest's ledger has a source

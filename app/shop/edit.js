@@ -1,7 +1,8 @@
 // The card editor (spec client/shopping-pwa: A tap on a card opens its
 // editor, The editor changes a copy's status, Some statuses are shown but
 // not changed in the editor, A discovered pending copy's status is a 新刊
-// decision; change shop-card-edit, design D1–D6). One <dialog id="edit-sheet">, reused for every card: the full
+// decision, The editor changes a copy's メモ; change shop-card-edit, design
+// D1–D7). One <dialog id="edit-sheet">, reused for every card: the full
 // title and the card's identifiers as text, the status as rows of radio
 // inputs, メモ and a 同人誌's 成人指定. Nothing is written until 保存, which
 // queues one write per changed field through the outbox, so the editor works
@@ -11,7 +12,15 @@ import { labelOf, toggleCart } from "./cart.js";
 import { applyLabels, t } from "./i18n.js";
 import { issueCode, titleNodes } from "./lists.js";
 import { resultCopy } from "./scan.js";
-import { addLocalCopy, applyDecision, dropLocalPending, enqueue, setLocalStatus } from "./sync.js";
+import {
+  addLocalCopy,
+  applyDecision,
+  dropLocalPending,
+  enqueueAll,
+  noteValue,
+  setLocalNote,
+  setLocalStatus,
+} from "./sync.js";
 
 const $ = (selector) => document.querySelector(selector);
 
@@ -35,9 +44,9 @@ const editable = (status, book) =>
 // sync pass.
 let hooks = { refresh: async () => {}, send: () => {} };
 
-// The open editor: {id, row, source, book, opened: {status}, return: {root,
-// selector}}, or null when closed. `opened` holds the values the sheet opened
-// with, which 保存 compares against (D3, D11).
+// The open editor: {id, row, source, book, opened: {status, note}, return:
+// {root, selector}}, or null when closed. `opened` holds the values the
+// sheet opened with, which 保存 compares against (D3, D11).
 let state = null;
 let opening = false;
 
@@ -164,12 +173,21 @@ function chosenStatus() {
   return $('#edit-sheet input[name="status"]:checked')?.value ?? state.opened.status;
 }
 
+// メモ is edited only for a copy in one of the editor's sources (D4b): one
+// found only by the scan's lookup has nowhere on the device to keep it.
+const noteEditable = () => state.source !== null;
+
 // 保存 is enabled only while something differs from what the sheet opened
-// with, so opening and closing writes nothing (D3).
+// with, so opening and closing writes nothing (D3). An all-blank メモ is
+// null, as stored (D7).
 function changes() {
   if (!state) return {};
+  const found = {};
   const status = chosenStatus();
-  return status !== state.opened.status ? { status } : {};
+  if (status !== state.opened.status) found.status = status;
+  const note = noteValue($("#edit-note").value);
+  if (noteEditable() && note !== state.opened.note) found.note = note;
+  return found;
 }
 
 function refreshSave() {
@@ -177,10 +195,18 @@ function refreshSave() {
 }
 
 // The sheet's height follows the visual viewport, so the on-screen keyboard
-// shrinks it and the header stays in view (D1, Gate 3 fix 3).
+// shrinks it and the header stays in view (D1, Gate 3 fix 3); not `vh`,
+// which the keyboard leaves alone. Its bottom sits on the visual viewport's
+// bottom (--edit-bottom), above the keyboard, which covers the layout
+// viewport's lower part rather than shrinking it.
 function fitViewport() {
-  const height = window.visualViewport?.height ?? window.innerHeight;
-  $("#edit-sheet").style.setProperty("--edit-height", `${Math.round(height)}px`);
+  const viewport = window.visualViewport;
+  const sheet = $("#edit-sheet");
+  const height = viewport?.height ?? window.innerHeight;
+  const layout = document.documentElement.clientHeight;
+  const below = viewport ? Math.max(0, layout - viewport.offsetTop - viewport.height) : 0;
+  sheet.style.setProperty("--edit-height", `${Math.round(height)}px`);
+  sheet.style.setProperty("--edit-bottom", `${Math.round(below)}px`);
 }
 
 // Where focus returns on close (D4b, Focus): the opener's root and a selector
@@ -210,21 +236,24 @@ export async function openEditor(copyId, { from = null } = {}) {
       row,
       source,
       book,
-      opened: { status: row.status },
+      opened: { status: row.status, note: noteValue(row.notes) },
       return: returnPlace(from),
     };
     applyLabels(dialog);
     drawTitle(row);
     drawWho(row, book, from);
     drawStatus();
-    $("#edit-note").value = row.notes ?? "";
-    // メモ and 成人指定 are wired by plan Tasks 4 and 6.
-    $("#edit-note").readOnly = true;
-    $("#edit-sheet fieldset.note .later").hidden = true;
+    // メモ (D7), read-only with 「同期後に編集できます」 for a copy in none
+    // of the editor's sources (D4b). 成人指定 is wired by plan Task 6.
+    const note = $("#edit-note");
+    note.value = row.notes ?? "";
+    note.readOnly = !noteEditable();
+    $("#edit-sheet fieldset.note .later").hidden = noteEditable();
     $("#edit-sheet fieldset.rating").hidden = true;
     refreshSave();
     fitViewport();
     window.visualViewport?.addEventListener("resize", fitViewport);
+    window.visualViewport?.addEventListener("scroll", fitViewport);
     dialog.returnValue = "";
     dialog.showModal();
     // Focus starts on キャンセル, not on a row (a stray Space would choose it).
@@ -235,38 +264,51 @@ export async function openEditor(copyId, { from = null } = {}) {
   }
 }
 
-// Queues the sheet's changes (D3, D6), applied on the device at once. The
-// status goes through the existing `status` compare-and-set; a pending
-// copy's through `pending_status`, a 新刊 decision when discovery found it.
-// Either way a copy in no list's snapshot (a pending book) joins shop_copy,
-// as cart.js's toggleCart does, and leaves shop_pending_copy. The decision
-// keeps the row in meta.row, so REAPPLY (applyDecision) puts it back in
-// shop_copy after a refresh while it is still queued.
+// Queues the sheet's changes (D3, D6, D7) in one outbox transaction, in the
+// order status, メモ, applied on the device at once. The status goes through
+// the existing `status` compare-and-set; a pending copy's through
+// `pending_status`, a 新刊 decision when discovery found it. Either way a
+// copy in no list's snapshot (a pending book) joins shop_copy, as cart.js's
+// toggleCart does, and leaves shop_pending_copy. The decision keeps the row
+// in meta.row, so REAPPLY (applyDecision) puts it back in shop_copy after a
+// refresh while it is still queued. メモ is the `note` compare-and-set, set
+// locally in every source that holds the copy.
 async function save() {
-  const { status } = changes();
-  if (status === undefined) return false;
+  const { status, note } = changes();
+  if (status === undefined && note === undefined) return false;
   const { id, row } = state;
-  const from = state.opened.status;
   const label = labelOf(row);
-  if (from === PENDING) {
-    const { unlisted: _unlisted, ...kept } = row;
-    await enqueue(
-      "pending_status",
-      { copy_id: id, to: status, label },
-      (tx, entry) => {
+  const items = [];
+  const applies = [];
+  if (status !== undefined) {
+    const from = state.opened.status;
+    if (from === PENDING) {
+      const { unlisted: _unlisted, ...kept } = row;
+      items.push({
+        kind: "pending_status",
+        payload: { copy_id: id, to: status, label },
+        meta: { label, row: kept },
+      });
+      applies.push((tx, entry) => {
         if (row.unlisted) {
           addLocalCopy(tx, { ...row, status });
           dropLocalPending(tx, id);
         } else applyDecision(tx, { copy_id: id, decision: status }, entry);
-      },
-      { label, row: kept },
-    );
-    return true;
+      });
+    } else {
+      items.push({ kind: "status", payload: { id, from, to: status, label } });
+      applies.push((tx) => {
+        if (row.unlisted) addLocalCopy(tx, { ...row, status });
+        else setLocalStatus(tx, id, status);
+      });
+    }
   }
-  await enqueue("status", { id, from, to: status, label }, (tx) => {
-    if (row.unlisted) addLocalCopy(tx, { ...row, status });
-    else setLocalStatus(tx, id, status);
-  });
+  if (note !== undefined) {
+    // The attention line reads 「メモ：A → B」 under the copy's title (meta.label).
+    items.push({ kind: "note", payload: { id, from: state.opened.note, to: note }, meta: { label } });
+    applies.push((tx) => setLocalNote(tx, id, note));
+  }
+  await enqueueAll(items, (tx, entries) => applies.forEach((apply, i) => apply(tx, entries[i])));
   return true;
 }
 
@@ -285,18 +327,22 @@ async function takeOutOfCart() {
   } finally {
     button.disabled = false;
   }
-  await hooks.refresh();
-  const found = await editorRow(id);
-  if (!found || editorOpen() !== id) return;
-  state.row = found.row;
-  state.source = found.source;
-  state.opened.status = found.row.status;
-  drawStatus();
-  refreshSave();
-  // The button is gone: focus moves to the copy's status, now a row.
-  const chosen = $('#edit-sheet input[name="status"]:checked');
-  (chosen ?? $("#edit-sheet button.cancel")).focus();
-  await hooks.send();
+  // The take-out is sent even if the sheet closes during the redraw.
+  try {
+    await hooks.refresh();
+    const found = await editorRow(id);
+    if (!found || editorOpen() !== id) return;
+    state.row = found.row;
+    state.source = found.source;
+    state.opened.status = found.row.status;
+    drawStatus();
+    refreshSave();
+    // The button is gone: focus moves to the copy's status, now a row.
+    const chosen = $('#edit-sheet input[name="status"]:checked');
+    (chosen ?? $("#edit-sheet button.cancel")).focus();
+  } finally {
+    await hooks.send();
+  }
 }
 
 // The open editor's copy id, or null.
@@ -358,6 +404,7 @@ export function initEditor(given) {
   });
   dialog.addEventListener("close", () => {
     window.visualViewport?.removeEventListener("resize", fitViewport);
+    window.visualViewport?.removeEventListener("scroll", fitViewport);
     const place = state?.return ?? null;
     state = null;
     if (dialog.returnValue !== "save") returnFocus(place);

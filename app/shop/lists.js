@@ -361,8 +361,12 @@ function setCartButton(card, status) {
   cart.setAttribute("aria-pressed", String(inCart));
 }
 
+// A copy's メモ as a card shows it (shop-card-edit D12): in full, and none
+// when it is blank.
+const cardNote = (notes) => (notes != null && notes.trim() !== "" ? notes : null);
+
 // A wanted or `pending` 同人誌 copy's card: its title, サークル, 即売会 and
-// 回次, and status, every value in full; the cart button as on a book's
+// 回次, its メモ, and status, every value in full; the cart button as on a book's
 // card, and 「購入済みにする」 for a `want` or `pending` copy (D12). A row
 // still waiting to be sent (a local id, D15) says 「送信待ち」 and has no
 // buttons: the server doesn't know its id yet.
@@ -373,7 +377,12 @@ export function renderDoujinshiCard(row) {
   card.dataset.copyId = row["個別資料_id"];
   card.dataset.status = row.status;
   const event = [row["即売会"], row["回次"]].filter((part) => part != null).join(" ");
-  const values = { title: row.title, circles: (row["サークル"] ?? []).join("、"), event };
+  const values = {
+    title: row.title,
+    circles: (row["サークル"] ?? []).join("、"),
+    event,
+    notes: cardNote(row.notes),
+  };
   for (const el of card.querySelectorAll("[data-field]")) {
     const value = values[el.dataset.field];
     if (value == null || value === "") el.remove();
@@ -590,6 +599,7 @@ export function renderCard(row, { list = false, named = [] } = {}) {
   // A magazine issue has no ISBN: its card shows its 491 code there
   // (shop-magazines D10).
   const values = { ...row, isbn: row.isbn?.replace(/-/g, "") ?? issueCode(row) };
+  values.notes = cardNote(row.notes); // under the ISBN (shop-card-edit D12)
   if (values["版表示"] === DEFAULT_EDITION) values["版表示"] = null;
   for (const field of named) values[field] = null;
   for (const el of card.querySelectorAll("[data-field]")) {
