@@ -10235,9 +10235,10 @@ def test_market_lists_doujinshi_by_circle(stack, world, doujinshi, shop_signed_i
     """Also Scenario An announced 同人誌 at the market, and Already shelved
     elsewhere (doujinshi-entry D12, D17). And shop-doujinshi-covers'
     scenarios A market card shows its cover; No cover, no placeholder; All
-    ages is clear; Blurred on the market card; A tap clears it everywhere;
-    Full size only once clear; Blurred again after reopening; Full size on
-    tap; Search and circle browsing show it; A board line shows its cover."""
+    ages is clear; Blurred on the market card; A tap clears it until the view
+    changes; Blurred again in another view; Full size only once clear;
+    Blurred again after reopening; Full size on tap; Search and circle
+    browsing show it; A board line shows its cover."""
     page = shop_signed_in
     covers = _doujinshi_covers(stack, doujinshi)
     no_cover = _second_circle(stack)
@@ -10365,15 +10366,32 @@ def _covers_shown(page, doujinshi, covers, no_cover: int) -> None:
     assert _blurred(page, row)
     _from_menu(page, '[data-menu="list"]')
     _preset(page, "market")
-    # A tap clears it everywhere: clear, not full size.
+    # A tap clears it until the view changes: clear, not full size.
     blur.click()
     expect(blur).to_have_attribute("aria-pressed", "true")
     expect(full).to_be_hidden()
     assert not _blurred(page, adult)
+    # Blurred again in another view (owner, Gate 4): 検索 shows it blurred.
     _open_search(page)
     page.fill("#search-input", DOUJINSHI_PENDING)
+    expect(match.locator("button.cover-blur")).to_have_attribute(
+        "aria-pressed", "false"
+    )
+    assert _blurred(page, match)
+    # Shown clear in 検索, then blurred again back on the list.
+    match.locator("button.cover-blur").click()
     expect(match.locator("button.cover-blur")).to_have_attribute("aria-pressed", "true")
-    assert not _blurred(page, match)
+    _from_menu(page, '[data-menu="list"]')
+    _preset(page, "market")
+    expect(blur).to_have_attribute("aria-pressed", "false")
+    assert _blurred(page, adult)
+    # Blurred again under another preset: clear on 即売会, then 古本屋 and back.
+    blur.click()
+    expect(blur).to_have_attribute("aria-pressed", "true")
+    _preset(page, "used")
+    _preset(page, "market")
+    expect(blur).to_have_attribute("aria-pressed", "false")
+    _open_search(page)
     # Search and circle browsing show it (the All ages one): its 検索 match
     # and its row under the サークル.
     page.fill("#search-input", DOUJINSHI_WANT)
@@ -10385,14 +10403,17 @@ def _covers_shown(page, doujinshi, covers, no_cover: int) -> None:
     page.fill("#search-input", CIRCLE_ROMAJI)
     row = _circle_book(page, doujinshi["circle"], doujinshi["want_book"])
     expect(row.locator("img.cover")).to_have_count(1)
-    # Full size only once clear: the cleared cover, tapped again on the card.
+    # Full size only once clear: tapped clear, then tapped again on the card.
     _from_menu(page, '[data-menu="list"]')
     _preset(page, "market")
+    blur.click()
+    expect(blur).to_have_attribute("aria-pressed", "true")
     adult.locator("img.cover").click()
     expect(full).to_be_visible()
     full.click()
     expect(full).to_be_hidden()
-    # Blurred again after reopening.
+    # Blurred again after reopening (shown clear first: the full-size view
+    # was opened from the clear cover).
     _fresh(page)
     _preset(page, "market")
     expect(blur).to_have_attribute("aria-pressed", "false")

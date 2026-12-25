@@ -103,6 +103,7 @@ import {
   compareDoujinshi,
   doujinshiRowsFor,
   emptyFilter,
+  forgetReveals,
   mergeStores,
   PRESETS,
   renderFilter,
@@ -438,6 +439,8 @@ function showPanel(name) {
   for (const panel of document.querySelectorAll("[data-view-panel]")) {
     panel.hidden = panel.dataset.viewPanel !== name;
   }
+  // A cover shown clear blurs again in another view (owner, Gate 4).
+  if (name !== panelShown) forgetReveals();
   panelShown = name;
   // For shop.css: the split at 1100 px is 新刊's alone (ipad-triage-split D1).
   document.documentElement.dataset.panel = name;
@@ -697,6 +700,8 @@ async function setFilter(next) {
 $("#presets").addEventListener("click", async (event) => {
   const button = event.target.closest("button[data-preset]");
   if (!button) return;
+  // A cover shown clear blurs again under another preset (owner, Gate 4).
+  if (button.dataset.preset !== preset) forgetReveals();
   preset = button.dataset.preset;
   await put("prefs", preset, "preset");
   await renderList();

@@ -239,3 +239,12 @@ Searched on 2026-12-24 with
 None: client only. `mise run shop:version`, then `deploy:sync`. Rollback is the
 previous shop. The new snapshot source simply goes unread, and IndexedDB is
 unchanged.
+
+## After Gate 4 (owner, 2026-12-24)
+
+The owner found the blur strong enough, and asked that a revealed cover blur
+again when focus moves away: when the app goes to another view, or the list's
+preset changes. This replaces D5's "until the app is reopened": the reveal set
+is cleared on every view or preset change (`forgetReveals`, lists.js), as well
+as on reload. The spec delta's "A tap clears it everywhere" became "A tap clears
+it until the view changes", plus the scenario "Blurred again in another view".

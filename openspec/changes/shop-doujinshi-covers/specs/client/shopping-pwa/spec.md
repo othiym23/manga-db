@@ -84,22 +84,28 @@ after the entry is recorded and before the upload succeeds.
 A 同人誌 cover whose 成人指定 is 成人向け（性） or 成人向け（暴力） SHALL be
 shown blurred wherever the app shows it, including a photo waiting on the
 device. A tap on a blurred cover SHALL show that 同人誌's cover clear wherever
-it appears, until the app is next opened, and SHALL NOT show it full size. Once
-clear, a tap SHALL show it full size. A cover with any other 成人指定 SHALL be
-shown clear. The blurred cover SHALL be a control that VoiceOver reads
-as 「表紙を表示」, and that reports whether the cover is shown.
+it appears in the view on screen, and SHALL NOT show it full size. The cover
+SHALL be blurred again when the app goes to another view, when the list's preset
+changes, and when the app is next opened. Once clear, a tap SHALL show it full
+size. A cover with any other 成人指定 SHALL be shown clear. The blurred cover
+SHALL be a control that VoiceOver reads as 「表紙を表示」, and that reports
+whether the cover is shown.
 
 #### Scenario: Blurred on the market card
 
 - **WHEN** the market lists an R-18 同人誌 with a main cover
 - **THEN** its cover is blurred
 
-#### Scenario: A tap clears it everywhere
+#### Scenario: A tap clears it until the view changes
 
-- **WHEN** the owner taps the blurred cover on its card, then finds the same
-  同人誌 in 検索
-- **THEN** the tap shows the cover clear, not full size, and the 検索 match also
-  shows it clear
+- **WHEN** the owner taps the blurred cover on its market card
+- **THEN** the tap shows the cover clear, not full size
+
+#### Scenario: Blurred again in another view
+
+- **WHEN** the owner has shown an R-18 cover clear on the market list, then
+  finds the same 同人誌 in 検索, or changes the preset and comes back to 即売会
+- **THEN** the cover is blurred again
 
 #### Scenario: Full size only once clear
 
