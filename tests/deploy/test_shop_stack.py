@@ -2386,7 +2386,7 @@ def test_card_editor_opens_and_sets_status(stack, world, doujinshi, shop_signed_
 
 def test_card_editor_conflict(stack, world, shop_signed_in):
     """Scenario (client/shopping-pwa: The editor changes a copy's status)
-    Changed elsewhere: the copy, bought elsewhere after its editor opened,
+    A status changed elsewhere: the copy, bought elsewhere after its editor opened,
     stays `purchased`, and the write is listed in 要確認."""
     page = shop_signed_in
     _fresh(page)
@@ -2409,7 +2409,7 @@ def test_card_editor_conflict(stack, world, shop_signed_in):
 
 def test_card_editor_cart(stack, world, shop_signed_in):
     """Scenarios (client/shopping-pwa: Some statuses are shown but not changed
-    in the editor) In the cart; Out of the cart from the editor. Also a
+    in the editor) A copy in the cart; Out of the cart from the editor. Also a
     touch-scroll's press, cancelled, doesn't swallow the next press-less
     click (VoiceOver) on another card."""
     page = shop_signed_in
@@ -10997,8 +10997,8 @@ def _group_of(page, copy_id: int):
 def test_market_lists_doujinshi_by_circle(stack, world, doujinshi, shop_signed_in):
     """Also Scenario An announced 同人誌 at the market, and Already shelved
     elsewhere (doujinshi-entry D12, D17). And shop-doujinshi-covers'
-    scenarios A market card shows its cover; No cover, no placeholder; All
-    ages is clear; Blurred on the market card; A tap clears it until the view
+    scenarios A market card shows its cover; No cover, no placeholder; An
+    all-ages cover is clear; Blurred on the market card; A tap clears it until the view
     changes; Blurred again in another view; Full size only once clear;
     Blurred again after reopening; Full size on tap; Search and circle
     browsing show it; A board line shows its cover."""
@@ -11088,7 +11088,7 @@ def _covers_shown(page, doujinshi, covers, no_cover: int) -> None:
     the market list."""
     want, pending = doujinshi["want"], doujinshi["pending"]
     _await_keys(page, [covers["want"], covers["pending"]])
-    # A market card shows its cover; All ages is clear; a 同人誌 shows no
+    # A market card shows its cover; An all-ages cover is clear; a 同人誌 shows no
     # mark.
     card = _card(page, want)
     expect(card.locator("img.cover")).to_have_count(1)

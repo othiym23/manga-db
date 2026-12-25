@@ -118,7 +118,7 @@ whether the cover is shown.
   app
 - **THEN** the cover is blurred again
 
-#### Scenario: All ages is clear
+#### Scenario: An all-ages cover is clear
 
 - **WHEN** the market lists an All ages 同人誌 with a main cover
 - **THEN** its cover is shown clear

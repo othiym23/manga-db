@@ -74,14 +74,14 @@ No migration, no NDL request, no euterpe request.
 
 ## 3. Verify
 
-- [ ] 3.1 The changed tests, then `STACK_WORKERS=1 mise run check:stack`;
+- [x] 3.1 The changed tests, then `STACK_WORKERS=1 mise run check:stack`;
       `uv run --locked pytest tests/app -q`; `mise run check`;
       `mise exec -- openspec validate shop-doujinshi-covers --strict`.
-- [ ] 3.2 A scenario → test table in the PR, for all 19 scenarios.
-- [ ] 3.3 Gate 4 on the iPhone, after `deploy:sync`:
+- [x] 3.2 A scenario → test table in the PR, for all 19 scenarios.
+- [x] 3.3 Gate 4 on the iPhone, after `deploy:sync`:
   - the market list's covers, with an R-18 one blurred, then tapped clear and
     then full size;
   - the same list in Airplane Mode;
   - a 同人誌 entered with a photo while offline, shown at once;
   - 検索 for an owned volume and for an add.
-- [ ] 3.4 Archive with `/opsx:archive`.
+- [x] 3.4 Archive with `/opsx:archive`.

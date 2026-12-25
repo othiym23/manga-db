@@ -246,7 +246,7 @@ def test_note_replay(answers):
         ["eq", "id", 10],
     ]
     assert r["replayed"]["left"] == 0
-    # Changed elsewhere: attention, and nothing overwritten.
+    # A status changed elsewhere: attention, and nothing overwritten.
     assert r["elsewhere"]["result"] == {
         "outcome": "attention",
         "reason": {"from": "古い", "to": "新しい", "actual": "別の端末"},
