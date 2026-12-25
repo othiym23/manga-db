@@ -2733,6 +2733,19 @@ def test_card_editor_rating(stack, world, doujinshi, shop_signed_in):
     expect(sheet).to_be_hidden()
     _await_rating(page, stack, doujinshi["pending_book"], (R18, False))
     expect(_pending(page)).to_have_text("0")
+    # A reveal (D8, #539): a cover tapped clear stays clear in its sheet,
+    # opened over the list (no view change), even with R-18 chosen there.
+    blur = card.locator("button.cover-blur")
+    blur.click()
+    expect(blur).to_have_attribute("aria-pressed", "true")
+    card.locator(".title").click()
+    expect(sheet).to_be_visible()
+    all_ages.click()
+    r18.click()
+    expect(r18).to_have_attribute("aria-pressed", "true")
+    expect(thumb).not_to_have_class(re.compile(r"\bblurred\b"))
+    sheet.locator("button.cancel").click()
+    expect(sheet).to_be_hidden()
 
 
 def test_card_editor_pending(stack, world, no_candidates, shop_signed_in):

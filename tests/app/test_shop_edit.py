@@ -129,9 +129,12 @@ const world = () => ({
     { 個別資料_id: 21, 同人誌_id: 5, status: "queued", notes: null, 成人指定: "指定なし",
       informal_name: "All ages" },
     { 個別資料_id: 22, 同人誌_id: 6, status: "want", notes: null, 成人指定: "指定なし",
+      informal_name: "All ages" },
+    { 個別資料_id: 23, 同人誌_id: 7, status: "pending", notes: null, 成人指定: "指定なし",
       informal_name: "All ages" }] },
-  shop_pending_copy: { rows: [{ 個別資料_id: 30, status: "pending", notes: null,
-    体現形_id: 3, 著作の優先タイトル: "本", isbn: "9784000000000" }] },
+  shop_pending_copy: { rows: [{ 個別資料_id: 30, status: "pending", notes: "帯付き",
+    体現形_id: 3, 著作の優先タイトル: "本", isbn: "9784000000000", シリーズ: "冬のシリーズ",
+    term_ids: [7], series_ids: [4] }] },
   同人誌_一覧: { rows: [
     { 同人誌_id: 5, 成人指定: "指定なし", informal_name: "All ages", 成人指定_未確認: true },
     { 同人誌_id: 6, 成人指定: "指定なし", informal_name: "All ages", 成人指定_未確認: true }] },
@@ -148,6 +151,11 @@ sync.REAPPLY.rating?.(fakeTx(rated), { doujinshi_id: 5, from: "指定なし", to
 const decided = world();
 sync.REAPPLY.pending_status?.(fakeTx(decided), { copy_id: 30, to: "want" },
   { meta: { row: decided.shop_pending_copy.rows[0] } });
+// A pending 同人誌 decided from the market list: meta.row is its
+// doujinshi_purchase_list row, and shop_copy (books only) must not gain it.
+const decidedDoujinshi = world();
+sync.REAPPLY.pending_status?.(fakeTx(decidedDoujinshi), { copy_id: 23, to: "want" },
+  { meta: { row: decidedDoujinshi.doujinshi_purchase_list.rows[3] } });
 await settle();
 const reapplied = {
   exports: { setLocalNote: typeof sync.setLocalNote, setLocalRating: typeof sync.setLocalRating },
@@ -157,6 +165,8 @@ const reapplied = {
   rated: { wanted: rated.doujinshi_purchase_list.rows, list: rated.同人誌_一覧.rows },
   decided: { copy: decided.shop_copy.rows.find((r) => r.個別資料_id === 30) ?? null,
     pending: decided.shop_pending_copy.rows },
+  decidedDoujinshi: { copy: decidedDoujinshi.shop_copy.rows, before: world().shop_copy.rows,
+    wanted: decidedDoujinshi.doujinshi_purchase_list.rows[3].status },
 };
 
 const settledOf = (kind, payload, snapshot) => sync.SETTLED[kind]?.(payload, snapshot) ?? null;
@@ -328,6 +338,7 @@ def test_local_applies(answers):
         ("成人向け（性）", "R-18"),
         ("成人向け（性）", "R-18"),
         ("指定なし", "All ages"),
+        ("指定なし", "All ages"),
     ]
     assert a["rated"]["list"] == [
         {
@@ -347,6 +358,15 @@ def test_local_applies(answers):
     assert a["decided"]["pending"] == []
     assert a["decided"]["copy"]["status"] == "want"
     assert a["decided"]["copy"]["isbn"] == "9784000000000"
+    # The pending row's own fields are kept, so the book stays in its
+    # series and term filters until the decision is sent.
+    assert a["decided"]["copy"]["シリーズ"] == "冬のシリーズ"
+    assert a["decided"]["copy"]["term_ids"] == [7]
+    assert a["decided"]["copy"]["series_ids"] == [4]
+    assert a["decided"]["copy"]["notes"] == "帯付き"
+    # A pending 同人誌 takes the status where it is, and never joins shop_copy.
+    assert a["decidedDoujinshi"]["copy"] == a["decidedDoujinshi"]["before"]
+    assert a["decidedDoujinshi"]["wanted"] == "want"
 
 
 def test_settled(answers):

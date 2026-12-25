@@ -302,6 +302,24 @@ export function applyDecision(t, { copy_id, decision }, entry) {
   });
 }
 
+// The editor's 新刊 decision on a pending copy (shop-card-edit D6), applied
+// as applyDecision is, with two differences. meta.row is the copy's own row,
+// and shop_pending_copy keeps shop_copy's columns, so the inserted row keeps
+// its シリーズ, terms and メモ (copyRowFromCandidate alone nulls them, and the
+// book would drop out of series and term filters until the decision is
+// sent). And a 同人誌 (a row with 同人誌_id) is never inserted: shop_copy
+// holds only books, and setLocalStatus already sets its status in
+// doujinshi_purchase_list. The local apply, and REAPPLY.pending_status.
+export function applyPendingStatus(t, { copy_id, to }, entry) {
+  dropLocalPending(t, copy_id);
+  if (to === "dismiss") return;
+  const row = entry?.meta?.row;
+  const book = row && row["同人誌_id"] == null;
+  setLocalStatus(t, copy_id, to, {
+    insert: book ? { ...copyRowFromCandidate(row, to), ...row } : null,
+  });
+}
+
 // A 同人誌 entry's local rows (doujinshi-entry D15), applied to the snapshot
 // inside transaction `t` (over "snapshot"): entry.meta.rows, built once by
 // entry.js localRows when the entry was queued, so every re-apply adds the
@@ -839,8 +857,7 @@ export const REAPPLY = {
   rating: (t, { doujinshi_id, to }, entry) =>
     setLocalRating(t, doujinshi_id, to, entry?.meta?.informal),
   // As a kept 新刊 decision (shop-card-edit D6).
-  pending_status: (t, { copy_id, to }, entry) =>
-    applyDecision(t, { copy_id, decision: to }, entry),
+  pending_status: applyPendingStatus,
 };
 
 // Whether the server has the add `opId` and it is no longer kept.

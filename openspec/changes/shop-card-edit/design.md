@@ -222,8 +222,11 @@ clears the unchecked mark on the server.
   成人指定 name with `isAdult` (entry.js, JPRO codes 03 and 04), through the
   `adult` function app.js passes to `setDoujinshiImages`. The apply only has to
   change the name and redraw.
-- **A reveal:** a cover the owner tapped clear stays clear for the session. The
-  reveal set (lists.js) is keyed by 同人誌 id, and the change doesn't touch it.
+- **A reveal:** a cover the owner tapped clear stays clear until the view or the
+  preset changes (#539, #540). Opening the sheet over the list is not a view
+  change, so the sheet's thumbnail stays clear after a change to an adult
+  rating. The reveal set (lists.js) is keyed by 同人誌 id, and the change
+  doesn't touch it.
 
 **D9. Undo.** After 保存, the undo bar (undo-bar) names what changed (Gate 3 fix
 2): 「状態を変更しました」, 「メモを変更しました」 or
@@ -252,7 +255,8 @@ undo. For example:
   the 買いたい preset: 「購入保留中にしました（古本屋で表示されます）」.
 
 The text comes from a table of status × preset. The default is
-「〜にしました（検索で表示されます）」.
+「〜にしました（検索で表示されます）」. The bar's text is composed once, so it
+does not re-translate if the language changes during its 8 s (accepted).
 
 **D11. A sync while the sheet is open (R6).** The sheet keeps the values it
 opened with, and 保存 compares against those. A change made elsewhere meanwhile

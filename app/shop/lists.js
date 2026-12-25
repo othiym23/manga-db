@@ -473,7 +473,8 @@ export function rowImages(kind, row) {
   return { ...none, cover: coverOf(row) ?? amazonOf(row), mark: markOf(row) };
 }
 
-// Whether a tap has shown the 同人誌's covers clear this session (D5).
+// Whether a tap has shown the 同人誌's covers clear since the view or the
+// preset last changed (D5, #539).
 export const isRevealed = (doujinshiId) => revealed.has(String(doujinshiId));
 
 // Shows a 同人誌's blurred covers clear wherever they are drawn, now and in

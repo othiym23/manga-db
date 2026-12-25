@@ -18,7 +18,7 @@ import { fillLabel } from "./receipt.js";
 import { resultCopy } from "./scan.js";
 import {
   addLocalCopy,
-  applyDecision,
+  applyPendingStatus,
   dropLocalPending,
   enqueueAll,
   noteValue,
@@ -119,8 +119,9 @@ function drawWho(row, book, opener) {
 
 // The thumbnail's blur follows the 成人指定 chosen in the sheet at once
 // (spec: the cover's blur on every view follows the new value as soon as it
-// is chosen), except on a cover a tap has shown clear this session (D5). A
-// book's never blurs.
+// is chosen), except on a cover a tap has shown clear (D5), which stays clear
+// until the view or the preset changes (#539); opening the sheet over the
+// list is neither. A book's never blurs.
 function drawThumbBlur() {
   const img = $("#edit-sheet .who img.cover");
   if (!img) return;
@@ -360,8 +361,9 @@ export async function openEditor(copyId, { from = null } = {}) {
 // `pending_status`, a 新刊 decision when discovery found it. Either way a
 // copy in no list's snapshot (a pending book) joins shop_copy, as cart.js's
 // toggleCart does, and leaves shop_pending_copy. The decision keeps the row
-// in meta.row, so REAPPLY (applyDecision) puts it back in shop_copy after a
-// refresh while it is still queued. メモ is the `note` compare-and-set, set
+// in meta.row, so REAPPLY (applyPendingStatus) puts a book back in
+// shop_copy after a refresh while it is still queued; a pending 同人誌 only
+// takes the status in doujinshi_purchase_list. メモ is the `note` compare-and-set, set
 // locally in every source that holds the copy. A 同人誌's 成人指定 is the
 // `rating` compare-and-set (D8), from = to when an unchecked one is only
 // confirmed; set locally on every row of the 同人誌, with its label
@@ -387,7 +389,7 @@ async function save() {
         if (row.unlisted) {
           addLocalCopy(tx, { ...row, status });
           dropLocalPending(tx, id);
-        } else applyDecision(tx, { copy_id: id, decision: status }, entry);
+        } else applyPendingStatus(tx, { copy_id: id, to: status }, entry);
       });
     } else {
       items.push({ kind: "status", payload: { id, from, to: status, label } });
@@ -595,6 +597,9 @@ export function initEditor(given) {
     const button = dialog.querySelector("button.save");
     if (button.disabled) return;
     button.disabled = true;
+    // Read before the await: Escape during the outbox write closes the
+    // sheet, and the close handler sets state to null.
+    const place = state.return;
     let saved = null;
     try {
       saved = await save();
@@ -602,7 +607,6 @@ export function initEditor(given) {
       refreshSave(); // not queued (a quota error, say): save again
       throw error;
     }
-    const place = state.return;
     dialog.close(saved ? "save" : "");
     if (!saved) return;
     // Focus returns after the redraw, to the copy's new card; then the bar
