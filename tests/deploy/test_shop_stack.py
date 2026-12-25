@@ -2913,7 +2913,11 @@ def test_card_editor_leaves_list(stack, world, doujinshi, shop_signed_in):
     _await_status(page, stack, want, "want")
     # Queued once more, then found in 検索 and changed from its row.
     card.locator(".title").click()
+    expect(sheet).to_be_visible()
+    expect(sheet.locator(".gone")).to_be_hidden()
+    expect(_status_row(page, "want")).to_be_checked()
     _status_row(page, "queued").check()
+    expect(_status_row(page, "queued")).to_be_checked()
     save.click()
     expect(card).to_have_count(0)
     _await_status(page, stack, want, "queued")
