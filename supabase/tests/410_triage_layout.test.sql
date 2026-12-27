@@ -101,7 +101,7 @@ SELECT is(
     ARRAY[
         '個別資料_id', '体現形_id', '著作の優先タイトル', 'edition_type', '巻次', 'release_date', '出版社',
         'isbn', 'created_at', '著作_id', 'シリーズ_id', 'シリーズ', 'cover_path', 'mark_path', 'mark_mime',
-        'term_ids'
+        'term_ids', 'creators'
     ],
     'discovery_candidates: old columns keep their places'
 );
@@ -148,7 +148,7 @@ SELECT is(
     ),
     ARRAY[
         'isbn', '体現形_id', '著作の優先タイトル', '巻次', '版表示', '出版社', 'item_statuses', '書籍JANコード',
-        'issue_year', '著作_id', 'cover_path', 'mark_path', 'mark_mime',
+        'issue_year', '著作_id', 'cover_path', 'mark_path', 'mark_mime', 'creators',
         'cover/41034.jpg|mark/s.webp|image/webp'
     ],
     'isbn_holding: old columns keep their places; cover and mark'
@@ -170,7 +170,7 @@ SELECT is(
     ARRAY[
         'isbn', '体現形_id', 'normalized_isbn', '巻_id', '巻次', '版表示', 'edition_type', '表現形_id',
         'language', '著作_id', '著作の優先タイトル', 'シリーズ', 'シリーズ内番号', '出版社', '出版者',
-        'キャリア種別', '成年コミック', '個別資料_id', 'item_statuses', 'cover_path', 'mark_path', 'mark_mime'
+        'キャリア種別', '成年コミック', '個別資料_id', 'item_statuses', 'cover_path', 'mark_path', 'mark_mime', 'creators'
     ],
     'isbn_lookup: OUT columns appended'
 );

@@ -3719,7 +3719,7 @@ $_$;
 -- Name: isbn_lookup(text); Type: FUNCTION; Schema: public; Owner: -
 --
 
-CREATE FUNCTION public.isbn_lookup(isbn text) RETURNS TABLE("体現形_id" integer, normalized_isbn text, "巻_id" integer, "巻次" text, "版表示" text, edition_type public.edition_type, "表現形_id" integer, language public.language, "著作_id" integer, "著作の優先タイトル" text, "シリーズ" text, "シリーズ内番号" text, "出版社" text, "出版者" text, "キャリア種別" public."キャリア種別", "成年コミック" boolean, "個別資料_id" integer[], item_statuses public.item_status[], cover_path text, mark_path text, mark_mime text)
+CREATE FUNCTION public.isbn_lookup(isbn text) RETURNS TABLE("体現形_id" integer, normalized_isbn text, "巻_id" integer, "巻次" text, "版表示" text, edition_type public.edition_type, "表現形_id" integer, language public.language, "著作_id" integer, "著作の優先タイトル" text, "シリーズ" text, "シリーズ内番号" text, "出版社" text, "出版者" text, "キャリア種別" public."キャリア種別", "成年コミック" boolean, "個別資料_id" integer[], item_statuses public.item_status[], cover_path text, mark_path text, mark_mime text, creators jsonb)
     LANGUAGE plpgsql STABLE
     AS $$
 #variable_conflict use_column
@@ -3758,7 +3758,10 @@ BEGIN
         coalesce(array_agg(c.status ORDER BY c.id) FILTER (WHERE c.id IS NOT NULL), '{}'),
         cv.image_path,
         coalesce(mk.image_path, pm.image_path),
-        coalesce(mk.image_mime, pm.image_mime)
+        coalesce(mk.image_mime, pm.image_mime),
+        coalesce(
+            (SELECT cr.creators FROM manifestation_creators AS cr WHERE cr.体現形_id = s.体現形_id), '[]'
+        )
     FROM 体現形_一覧 AS s
     LEFT JOIN 個別資料 AS c ON s.体現形_id = c.体現形_id
     LEFT JOIN 書影 AS cv ON s.体現形_id = cv.体現形_id AND cv.is_main
@@ -3786,7 +3789,7 @@ $$;
 -- Name: FUNCTION isbn_lookup(isbn text); Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON FUNCTION public.isbn_lookup(isbn text) IS 'Normalizes a scanned or typed ISBN and returns the matching 体現形 with its 版表示 and its 巻, 表現形 and 著作 ids: one row per 体現形, its 個別資料 as arrays (個別資料_id, item_statuses; empty when none), and its main 書影 and effective 結合商標 as shop_copy has them (cover_path, mark_path, mark_mime; triage-layout D8). A 192… code raises 22023 with DETAIL price_barcode; any other invalid input raises 22023; NULL returns no rows';
+COMMENT ON FUNCTION public.isbn_lookup(isbn text) IS 'Normalizes a scanned or typed ISBN and returns the matching 体現形 with its 版表示 and its 巻, 表現形 and 著作 ids: one row per 体現形, its 個別資料 as arrays (個別資料_id, item_statuses; empty when none), and its main 書影 and effective 結合商標 as shop_copy has them (cover_path, mark_path, mark_mime; triage-layout D8), and its creators as manifestation_creators has them (creators; show-creators D1). A 192… code raises 22023 with DETAIL price_barcode; any other invalid input raises 22023; NULL returns no rows';
 
 
 --
@@ -7468,9 +7471,11 @@ CREATE VIEW public."体現形_関連" WITH (security_invoker='true') AS
     d.came_from,
     d."著作_id",
     COALESCE(n."著者名", p."優先名称") AS "著者名",
-    COALESCE((n."読み")::text, (p."優先名称の読み")::text) AS "読み"
+    COALESCE((n."読み")::text, (p."優先名称の読み")::text) AS "読み",
+    d."関連_id"
    FROM ((( SELECT t.id AS "体現形_id",
             k.id AS "巻_id",
+            a.id AS "関連_id",
             a."個人_id",
             a."関連指示子",
             '著作'::text AS came_from,
@@ -7482,6 +7487,7 @@ CREATE VIEW public."体現形_関連" WITH (security_invoker='true') AS
         UNION ALL
          SELECT t.id AS "体現形_id",
             k.id AS "巻_id",
+            a.id AS "関連_id",
             a."個人_id",
             a."関連指示子",
             '内容細目'::text,
@@ -7495,6 +7501,7 @@ CREATE VIEW public."体現形_関連" WITH (security_invoker='true') AS
         UNION ALL
          SELECT t.id AS "体現形_id",
             k.id AS "巻_id",
+            a.id AS "関連_id",
             a."個人_id",
             a."関連指示子",
             '表現形'::text,
@@ -7506,6 +7513,7 @@ CREATE VIEW public."体現形_関連" WITH (security_invoker='true') AS
         UNION ALL
          SELECT t.id AS "体現形_id",
             k.id AS "巻_id",
+            a.id AS "関連_id",
             a."個人_id",
             a."関連指示子",
             '体現形'::text,
@@ -7544,6 +7552,14 @@ COMMENT ON COLUMN public."体現形_関連"."著者名" IS 'The printed name fro
 COMMENT ON COLUMN public."体現形_関連"."読み" IS 'The printed name''s reading, or the 個人''s 優先名称の読み when no printed name is
 recorded. Katakana only in the first case; the fallback may hold Latin letters,
 which name_reading allows (catalog/credits: Name as credited; ADR-009 §1, §2)';
+
+
+--
+-- Name: COLUMN "体現形_関連"."関連_id"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."体現形_関連"."関連_id" IS 'The 関連 row the credit comes from, so credits can be put in the order they were recorded
+(show-creators D2)';
 
 
 --
@@ -8504,6 +8520,49 @@ COMMENT ON TABLE public.discount_program_store IS 'A store a discount program co
 
 
 --
+-- Name: manifestation_creators; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.manifestation_creators WITH (security_invoker='true') AS
+ SELECT "体現形_id",
+    jsonb_agg(jsonb_build_object('name', "著者名", 'reading', "読み") ORDER BY place) AS creators
+   FROM ( SELECT r."体現形_id",
+            r."個人_id",
+            r."著者名",
+            r."読み",
+            min(ARRAY[
+                CASE r.came_from
+                    WHEN '著作'::text THEN 1
+                    WHEN '体現形'::text THEN 2
+                    WHEN '表現形'::text THEN 3
+                    ELSE 4
+                END, r."関連_id"]) AS place
+           FROM public."体現形_関連" r
+          WHERE (r."関連指示子" <> ALL (ARRAY['装丁者'::text, 'レタラー'::text]))
+          GROUP BY r."体現形_id", r."個人_id", r."著者名", r."読み") p
+  GROUP BY "体現形_id";
+
+
+--
+-- Name: VIEW manifestation_creators; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON VIEW public.manifestation_creators IS 'Each 体現形''s creators as one JSON array of {name, reading}, for display: a 個人 once whatever
+roles they hold, under the printed name or else the 優先名称 (体現形_関連), and never one credited
+only as 装丁者 or レタラー. Credits on the 著作 come first, then on the 体現形, on the 表現形 and on
+the 著作 in the contents, each in the order recorded. A 体現形 with none has no row. Runs with the
+caller''s rights (catalog/credits: A volume''s creators for display; show-creators D2)';
+
+
+--
+-- Name: COLUMN manifestation_creators.creators; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.manifestation_creators.creators IS '[{name, reading}] in display order. A 優先名称 and its reading keep the 「姓, 名」 comma of the
+authority form (ADR-009 §3); the app removes it';
+
+
+--
 -- Name: シリーズ_統制語; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -8779,8 +8838,9 @@ CREATE VIEW public.discovery_candidates WITH (security_invoker='true') AS
     cv.image_path AS cover_path,
     COALESCE(mk.image_path, pm.image_path) AS mark_path,
     COALESCE(mk.image_mime, pm.image_mime) AS mark_mime,
-    COALESCE(tm.term_ids, '{}'::integer[]) AS term_ids
-   FROM ((((((((((((public."個別資料" c
+    COALESCE(tm.term_ids, '{}'::integer[]) AS term_ids,
+    COALESCE(cr.creators, '[]'::jsonb) AS creators
+   FROM (((((((((((((public."個別資料" c
      JOIN public."体現形" t ON ((c."体現形_id" = t.id)))
      JOIN public."巻" k ON ((t."巻_id" = k.id)))
      JOIN public."表現形" h ON ((k."表現形_id" = h.id)))
@@ -8801,6 +8861,7 @@ CREATE VIEW public.discovery_candidates WITH (security_invoker='true') AS
           WHERE (q."出版社_id" = t."出版社_id")
           ORDER BY q.display_order, q.id
          LIMIT 1) pm ON (true))
+     LEFT JOIN public.manifestation_creators cr ON ((t.id = cr."体現形_id")))
   WHERE ((c.status = 'pending'::public.item_status) AND (NOT public.is_loaded_manifestation(t.id)))
   ORDER BY c.created_at DESC, c.id DESC;
 
@@ -8864,6 +8925,13 @@ COMMENT ON COLUMN public.discovery_candidates.mark_mime IS 'image_mime of mark_p
 
 COMMENT ON COLUMN public.discovery_candidates.term_ids IS '統制語 ids effective on the candidate''s 巻 (巻_実効_統制語), as shop_copy.term_ids, so a シリーズ
 default counts; empty when none (triage-layout D7)';
+
+
+--
+-- Name: COLUMN discovery_candidates.creators; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.discovery_candidates.creators IS 'The 体現形''s creators, [{name, reading}] as manifestation_creators has them; empty when none (show-creators D1)';
 
 
 --
@@ -9156,8 +9224,9 @@ CREATE VIEW public.isbn_holding WITH (security_invoker='true') AS
     s."著作_id",
     cv.image_path AS cover_path,
     COALESCE(mk.image_path, pm.image_path) AS mark_path,
-    COALESCE(mk.image_mime, pm.image_mime) AS mark_mime
-   FROM (((((public."体現形_一覧" s
+    COALESCE(mk.image_mime, pm.image_mime) AS mark_mime,
+    COALESCE(cr.creators, '[]'::jsonb) AS creators
+   FROM ((((((public."体現形_一覧" s
      JOIN public."体現形" t ON ((s."体現形_id" = t.id)))
      LEFT JOIN public."書影" cv ON (((s."体現形_id" = cv."体現形_id") AND cv.is_main)))
      LEFT JOIN public."体現形_実効_結合商標" em ON ((t.id = em."体現形_id")))
@@ -9168,6 +9237,7 @@ CREATE VIEW public.isbn_holding WITH (security_invoker='true') AS
           WHERE (q."出版社_id" = t."出版社_id")
           ORDER BY q.display_order, q.id
          LIMIT 1) pm ON (true))
+     LEFT JOIN public.manifestation_creators cr ON ((s."体現形_id" = cr."体現形_id")))
   WHERE ((s.isbn IS NOT NULL) OR (t."書籍JANコード" ~~ '491%'::text) OR (EXISTS ( SELECT 1
            FROM public."個別資料" c
           WHERE (c."体現形_id" = s."体現形_id"))));
@@ -9233,6 +9303,13 @@ mark, else the 出版社 mark (also when the シリーズ has none); NULL when n
 --
 
 COMMENT ON COLUMN public.isbn_holding.mark_mime IS 'image_mime of mark_path (triage-layout D8)';
+
+
+--
+-- Name: COLUMN isbn_holding.creators; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.isbn_holding.creators IS 'The 体現形''s creators, [{name, reading}] as manifestation_creators has them; empty when none (show-creators D1)';
 
 
 --
@@ -11460,8 +11537,9 @@ CREATE VIEW public.shop_copy WITH (security_invoker='true') AS
              JOIN public."体現形_シリーズ" ts ON ((b.id = ts."体現形_id")))
           WHERE ((b."巻_id" = s."巻_id") AND (b."版表示" = s."版表示"))
           ORDER BY ts."シリーズ_id") AS series_ids,
-    t."書籍JANコード"
-   FROM (((((((((public."個別資料" c
+    t."書籍JANコード",
+    COALESCE(cr.creators, '[]'::jsonb) AS creators
+   FROM ((((((((((public."個別資料" c
      JOIN public."体現形_一覧" s ON ((c."体現形_id" = s."体現形_id")))
      JOIN public."体現形" t ON ((s."体現形_id" = t.id)))
      JOIN public."著作" w ON ((s."著作_id" = w.id)))
@@ -11479,6 +11557,7 @@ CREATE VIEW public.shop_copy WITH (security_invoker='true') AS
           WHERE (k."出版社_id" = s."出版社_id")
           ORDER BY k.display_order, k.id
          LIMIT 1) pm ON (true))
+     LEFT JOIN public.manifestation_creators cr ON ((s."体現形_id" = cr."体現形_id")))
   WHERE (c.status = ANY (ARRAY['research'::public.item_status, 'queued'::public.item_status, 'want'::public.item_status, 'in cart'::public.item_status, 'out of print'::public.item_status]));
 
 
@@ -11551,6 +11630,13 @@ COMMENT ON COLUMN public.shop_copy.series_ids IS 'シリーズ ids of every 体�
 
 COMMENT ON COLUMN public.shop_copy."書籍JANコード" IS 'The 体現形''s 書籍JANコード, so a magazine issue''s cards are found by its 491 code (shop-magazines
 design D9)';
+
+
+--
+-- Name: COLUMN shop_copy.creators; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.shop_copy.creators IS 'The 体現形''s creators, [{name, reading}] as manifestation_creators has them; empty when none (show-creators D1)';
 
 
 --
@@ -11635,8 +11721,9 @@ CREATE VIEW public.shop_pending_copy WITH (security_invoker='true') AS
              JOIN public."体現形_シリーズ" ts ON ((b.id = ts."体現形_id")))
           WHERE ((b."巻_id" = s."巻_id") AND (b."版表示" = s."版表示"))
           ORDER BY ts."シリーズ_id") AS series_ids,
-    t."書籍JANコード"
-   FROM (((((((((public."個別資料" c
+    t."書籍JANコード",
+    COALESCE(cr.creators, '[]'::jsonb) AS creators
+   FROM ((((((((((public."個別資料" c
      JOIN public."体現形_一覧" s ON ((c."体現形_id" = s."体現形_id")))
      JOIN public."体現形" t ON ((s."体現形_id" = t.id)))
      JOIN public."著作" w ON ((s."著作_id" = w.id)))
@@ -11654,6 +11741,7 @@ CREATE VIEW public.shop_pending_copy WITH (security_invoker='true') AS
           WHERE (k."出版社_id" = s."出版社_id")
           ORDER BY k.display_order, k.id
          LIMIT 1) pm ON (true))
+     LEFT JOIN public.manifestation_creators cr ON ((s."体現形_id" = cr."体現形_id")))
   WHERE ((c.status = 'pending'::public.item_status) AND (s.isbn IS NOT NULL));
 
 
@@ -11665,6 +11753,13 @@ COMMENT ON VIEW public.shop_pending_copy IS 'The pending copies that have an ISB
 leaves pending out, so they are on no list; the PWA reads this view only to show a scanned
 ISBN''s pending copies as cards offline, so one can go in the cart (change shopping-pwa D17).
 Keep its body in step with shop_copy. Runs with the caller''s rights (change shopping-pwa D10)';
+
+
+--
+-- Name: COLUMN shop_pending_copy.creators; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.shop_pending_copy.creators IS 'The 体現形''s creators, [{name, reading}] as manifestation_creators has them; empty when none (show-creators D1)';
 
 
 --

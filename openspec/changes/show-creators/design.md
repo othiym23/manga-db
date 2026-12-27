@@ -36,7 +36,7 @@ join it.
 「仲谷, 鳰」 and 「ナカタニ, ニオ」 (ADR-009 §3). The app shows 「仲谷鳰」 and
 「ナカタニ ニオ」, the form JPRO's 著者名ヨミ uses. A name with no Japanese
 characters keeps its comma, since 「Smith, John」 can't be joined without
-guessing. The views send the stored form, and one function in `lists.js` formats
+guessing. The views send the stored form, and one module, `creators.js`, formats
 it for every screen.
 
 - **A reading that repeats the name is left out.** 「くずしろ」 would only be
@@ -47,12 +47,12 @@ it for every screen.
   in a shop.
 
 **D4. The line and its fold.** The line follows the title and 版表示, in the
-imprint's text size. A name stays with its 「、」, so no line starts with one,
-and a break is allowed before the reading. With more than three creators, the
-line shows three and a button 「ほか9名」 (English "+9 more"). A tap opens the
-rest in place and doesn't open the card's editor. The editor's sheet shows
-everyone. A folded 新刊 row holds one 著作, so it shows its first candidate's
-creators.
+imprint's text size. A creator and its reading stay on one line where they fit,
+else the line breaks before the reading. A name stays with its 「、」, so no
+line starts with one. With more than three creators, the line shows three and a
+button 「ほか9名」 (English "+9 more"). A tap opens the rest in place and
+doesn't open the card's editor. The editor's sheet shows everyone. A
+folded 新刊 row holds one 著作, so it shows its first candidate's creators.
 
 ## Risks
 

@@ -11,6 +11,7 @@
 // is written with textContent only.
 import { snapshot } from "./cache.js";
 import { labelOf, toggleCart } from "./cart.js";
+import { creatorLine } from "./creators.js";
 import { byRatingOrder, isAdult } from "./entry.js";
 import { applyLabels, t } from "./i18n.js";
 import { isRevealed, issueCode, shownIn, titleNodes } from "./lists.js";
@@ -86,7 +87,8 @@ function line(className, text) {
   return p;
 }
 
-// The card's identifiers, as text (D1): a book's 出版社 and シリーズ, then its
+// The card's identifiers, as text (D1): a book's creators, every one
+// (show-creators D4), its 出版社 and シリーズ, then its
 // ISBN (a magazine issue's 491 code); a 同人誌's circles, then its event. The
 // cover, when the card drew one, as a thumbnail before them (Claude Design's
 // comps), blurred by drawThumbBlur.
@@ -104,6 +106,7 @@ function drawWho(row, book, opener) {
       ];
   text.replaceChildren(
     $("#edit-sheet-title"),
+    ...[creatorLine(row, { all: true })].filter(Boolean),
     ...lines.filter(([, value]) => value).map(([className, value]) => line(className, value)),
   );
   who.querySelector("img")?.remove();

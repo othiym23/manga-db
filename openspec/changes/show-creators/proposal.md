@@ -55,8 +55,9 @@ None.
 - One migration: columns appended to four views, `isbn_lookup` recreated with
   one more column, and one helper view. No table changes, and no data is
   written.
-- `app/shop/`: `lists.js`, `search.js`, `scan.js`, `triage.js`, `edit.js`,
-  `index.html`, `shop.css`, `i18n.js`, and the service worker's version.
+- `app/shop/`: a new `creators.js`, and `lists.js`, `search.js`, `scan.js`,
+  `triage.js`, `edit.js`, `shop.css`, `i18n.js` and the service worker's
+  version.
 - `manga.sql`, regenerated.
 - Tests: pgTAP for the views, and stack tests in WebKit for the cards.
 - Deploying needs `deploy:migrate` and then `deploy:sync` from the owner's
@@ -79,6 +80,9 @@ anthology volumes), ADR-003 (the shop app) and `docs/domain/glossary.md`
   role `unknown`, because Airtable doesn't record one.
 
 ## Owner questions
+
+Answered 2026-12-27: the owner approved the gate, taking the recommendation on
+each question below.
 
 1. **Whose readings?** Your message can mean the authors' readings, or the
    titles' as well.

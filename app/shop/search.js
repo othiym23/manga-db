@@ -7,6 +7,7 @@
 // built with textContent only; a listed or pending copy is shown as the
 // list's card, with its cart button (#268).
 import { coverNode } from "./cover.js";
+import { addCreators } from "./creators.js";
 import { applyLabels, currentLang } from "./i18n.js";
 import {
   addImage,
@@ -202,6 +203,7 @@ export function renderResults(matches) {
     const titleLine = line("title");
     titleLine.replaceChildren(...titleNodes(match.title, match.volume));
     li.append(titleLine);
+    if (match.holding) addCreators(li, match.holding);
     if (match.isbn) li.append(line("isbn", match.isbn));
     li.append(line("status", null, statusKey(match)));
     if (match.reason) li.append(line("reason", null, `reason.${match.reason}`));

@@ -5,26 +5,26 @@ each group's tests are written and seen to fail before the code. One PR.
 
 ## 1. The views
 
-- [ ] 1.1 pgTAP: every scenario of "A volume's creators for display".
-- [ ] 1.2 Migration: the credit id on `体現形_関連`, `manifestation_creators`,
+- [x] 1.1 pgTAP: every scenario of "A volume's creators for display".
+- [x] 1.2 Migration: the credit id on `体現形_関連`, `manifestation_creators`,
       `creators` on the four views and `isbn_lookup`, grants and comments (D1,
       D2). `mise run db:dump`.
-- [ ] 1.3 `EXPLAIN ANALYZE` of the four views on about 3,000 generated copies,
+- [x] 1.3 `EXPLAIN ANALYZE` of the four views on about 3,000 generated copies,
       before and after, reported in the PR.
 
 ## 2. The cards
 
-- [ ] 2.1 Unit tests for the formatting: comma form, Latin names, a reading that
+- [x] 2.1 Unit tests for the formatting: comma form, Latin names, a reading that
       repeats the name (D3).
-- [ ] 2.2 Stack tests (WebKit): every scenario of "Volume listings name their
+- [x] 2.2 Stack tests (WebKit): every scenario of "Volume listings name their
       creators" and the changed scenarios of "Cards show every value in full".
-- [ ] 2.3 `lists.js`, `search.js`, `scan.js`, `edit.js`, `index.html`,
+- [x] 2.3 `creators.js`, `lists.js`, `search.js`, `scan.js`, `edit.js`,
       `shop.css`, `i18n.js` (D3, D4).
 
 ## 3. 新刊
 
-- [ ] 3.1 Stack tests: every scenario of "Candidates name their creators".
-- [ ] 3.2 `triage.js` (D4).
+- [x] 3.1 Stack tests: every scenario of "Candidates name their creators".
+- [x] 3.2 `triage.js` (D4).
 
 ## 4. Finish
 
