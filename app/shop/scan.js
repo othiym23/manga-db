@@ -19,6 +19,7 @@
 import { db } from "./auth.js";
 import { coverOf, imageSrc, markOf, OWNED_STATUSES, snapshot } from "./cache.js";
 import { amazonImg } from "./cover.js";
+import { addCreators } from "./creators.js";
 import { applyLabels, t } from "./i18n.js";
 import { chosenStatus, statusChoice } from "./adds.js";
 import { all } from "./idb.js";
@@ -340,6 +341,7 @@ function pendingCopies(row) {
             "成年コミック": row["成年コミック"],
             term_ids: [],
             series_ids: [],
+            creators: row.creators ?? [],
             unlisted: true,
           },
         ]
@@ -371,6 +373,7 @@ async function lookupOnline(isbn) {
     parts: rows[0] ? partsOf(rows[0]) : null,
     pending: rows.flatMap(pendingCopies),
     images: imagesOfRow(rows[0]),
+    credited: rows[0] ?? null,
   };
 }
 
@@ -398,6 +401,7 @@ async function lookupOffline(isbn) {
     title: rows[0] ? titleOf(rows[0]) : null,
     parts: rows[0] ? partsOf(rows[0]) : null,
     images: imagesOfRow(rows[0]),
+    credited: rows[0] ?? null,
     // The pending copies' cards (D17, #278): shop_copy rows of their own,
     // marked unlisted as the online ones are.
     pending: pending
@@ -710,15 +714,19 @@ function titleLine(title, parts) {
   return p;
 }
 
-// A no-card result's card (triage-layout D9): the 書影 (saved, else fetched;
+// A no-card result's card (triage-layout D9), with the creators of
+// `credited`, the volume's row: the 書影 (saved, else fetched;
 // else, online, Amazon's for a 978 ISBN) first, the lines in a .body, the
 // mark last. An image that can't be had leaves no element.
-function heldCard(isbn, kind, title, parts, statuses, images) {
+function heldCard(isbn, kind, title, parts, statuses, images, credited) {
   const card = document.createElement("article");
   card.className = "card held";
   const body = document.createElement("div");
   body.className = "body";
-  if (title) body.append(titleLine(title, parts));
+  if (title) {
+    body.append(titleLine(title, parts));
+    addCreators(body, credited);
+  }
   body.append(line("isbn", isbn));
   if (kind === "owned") body.append(ownedCopies(statuses));
   card.append(body);
@@ -762,6 +770,7 @@ function renderVolume(
     pending = [],
     issue = null,
     images = null,
+    credited = null,
   },
   copies,
 ) {
@@ -782,7 +791,7 @@ function renderVolume(
   } else if (kind === "owned" || (kind === "listed" && title)) {
     // An owned or known volume (triage-layout D9): a card, its cover left
     // and mark right, around the title, the ISBN and the owned copies.
-    result.append(heldCard(isbn, kind, title, parts, statuses, images));
+    result.append(heldCard(isbn, kind, title, parts, statuses, images, credited));
   } else if (kind !== "issue") {
     // The title, then the ISBN once (a card shows its own: shop-adds-polish,
     // owner's answer 5), in regular weight (D4).

@@ -267,6 +267,7 @@ def _clear_world(stack) -> None:
         f"DELETE FROM edition_run WHERE 表現形_id IN ({expressions})",
         f"DELETE FROM 表現形 WHERE id IN ({expressions})",
         f"DELETE FROM 付与 WHERE 著作_id IN ({works})",
+        f"DELETE FROM 関連 WHERE 著作_id IN ({works})",
         # The test magazines (shop-magazines): their codes, then the details.
         f"DELETE FROM 著作_雑誌コード WHERE 著作_id IN ({works})",
         f"DELETE FROM magazine_details WHERE 著作_id IN ({works})",
@@ -1647,6 +1648,216 @@ def test_list_controls_fit(stack, world, shop_signed_in):
         # Choosing another segment moves the mark (320 px, English).
         _preset(page, "used")
         expect(page.locator('#presets [aria-pressed="true"]')).to_have_count(1)
+    finally:
+        page.set_viewport_size(SHOP_VIEWPORT)
+
+
+def _credit(stack, copy_id: int, people) -> None:
+    """Credits the copy's 著作 with `people`, (優先名称, 読み) in order
+    (show-creators). A 個人 is made once a session and left there."""
+    with psycopg.connect(stack["dsn"]) as conn:
+        (work,) = conn.execute(
+            "SELECT h.著作_id FROM 個別資料 AS c JOIN 体現形 AS t ON t.id = c.体現形_id "
+            "JOIN 巻 AS k ON k.id = t.巻_id JOIN 表現形 AS h ON h.id = k.表現形_id "
+            "WHERE c.id = %s",
+            (copy_id,),
+        ).fetchone()
+        for name, reading in people:
+            (person,) = (
+                conn.execute(
+                    "SELECT id FROM 個人 WHERE 典拠形アクセス・ポイント = %s", (name,)
+                ).fetchone()
+                or conn.execute(
+                    "INSERT INTO 個人 (優先名称, 優先名称の読み, 優先名称_ローマ字読み形, "
+                    "典拠形アクセス・ポイント) VALUES (%s, %s, %s, %s) RETURNING id",
+                    (name, reading, "Shi, Ken" if ", " in name else "Shiken", name),
+                ).fetchone()
+            )
+            conn.execute(
+                "INSERT INTO 関連 (個人_id, 関連指示子, 著作_id) VALUES (%s, '著者', %s)",
+                (person, work),
+            )
+
+
+ONE_CREATOR = [("試験谷, 鳰", "シケンタニ, ニオ")]
+ONE_SHOWN = "試験谷鳰（シケンタニ ニオ）"
+TWO_CREATORS = [("試験原, 一", "シケンハラ, ハジメ"), ("試験画, 二", "シケンガ, ツグ")]
+TWO_SHOWN = "試験原一（シケンハラ ハジメ）、試験画二（シケンガ ツグ）"
+TWELVE = [(f"寄稿者, {n}号", f"キコウシャ, {n}ゴウ") for n in range(1, 13)]
+TWELVE_SHOWN = [f"寄稿者{n}号（キコウシャ {n}ゴウ）" for n in range(1, 13)]
+
+
+def test_creators_on_cards(stack, world, shop_signed_in):
+    """Scenarios (client/shopping-pwa: Volume listings name their creators)
+    Name and reading on the want list; Two creators; A kana name; A Latin
+    name; An anthology; All in the sheet; Offline; No creators recorded; and
+    (Cards show every value in full) Creators whole on a narrow screen."""
+    page = shop_signed_in
+    _credit(stack, world["a1"], ONE_CREATOR)
+    _credit(stack, world["b2"], TWO_CREATORS)
+    _credit(stack, world["d"], [("しけんしろ", "シケンシロ")])
+    _credit(stack, world["e"], [("U35試", "ウミコ"), ("U35", "ウミコ")])
+    _credit(stack, world["f"], TWELVE)
+    _fresh(page)
+    line = {name: _card(page, world[name]).locator(".creators") for name in "def"}
+    expect(_card(page, world["a1"]).locator(".creators")).to_have_text(ONE_SHOWN)
+    expect(_card(page, world["b2"]).locator(".creators")).to_have_text(TWO_SHOWN)
+    expect(line["d"]).to_have_text("しけんしろ")
+    expect(line["e"]).to_have_text("U35試（ウミコ）、U35（ウミコ）")
+    # No creators recorded: no line, and the card is otherwise whole.
+    none = _card(page, world["c"]["want"])
+    expect(none.locator(".title")).to_have_text(f"{TITLE}C 1")
+    expect(none.locator(".creators")).to_have_count(0)
+    # The line is after the title.
+    assert line["d"].evaluate("(el) => el.previousElementSibling.matches('.title')")
+
+    # Offline: the names are in the snapshot.
+    page.context.set_offline(True)
+    try:
+        page.evaluate("() => document.querySelector('#list').replaceChildren()")
+        _preset(page, "used")
+        _preset(page, "want")
+        expect(_card(page, world["a1"]).locator(".creators")).to_have_text(ONE_SHOWN)
+
+        # An anthology: three and 「ほか9名」, a 44 px tap area; the tap opens
+        # the rest in place, not the editor, and a redraw keeps them open.
+        card = _card(page, world["f"])
+        more = card.locator(".more-creators")
+        expect(more).to_have_text("ほか9名")
+        expect(line["f"].locator(".creator")).to_have_count(3)
+        assert "".join(line["f"].locator(".creator").all_text_contents()) == "、".join(
+            TWELVE_SHOWN[:3]
+        )
+        _tap_44(page, ".more-creators", "ほか9名", "#list")
+        # The sheet names everyone while the card is folded.
+        card.locator(".title").click()
+        expect(_sheet(page)).to_be_visible()
+        expect(_sheet(page).locator(".creators")).to_have_text("、".join(TWELVE_SHOWN))
+        _sheet(page).locator("button.cancel").click()
+        expect(_sheet(page)).to_be_hidden()
+        more.click()
+        expect(line["f"]).to_have_text("、".join(TWELVE_SHOWN))
+        expect(_sheet(page)).to_be_hidden()
+        _preset(page, "used")
+        _preset(page, "want")
+        expect(line["f"]).to_have_text("、".join(TWELVE_SHOWN))
+    finally:
+        page.context.set_offline(False)
+
+    # Whole at 320 px: nothing clipped, and no line starts with 「、」.
+    page.set_viewport_size({"width": 320, "height": 844})
+    for shown in (line["f"], _card(page, world["b2"]).locator(".creators")):
+        found = shown.evaluate(CREATOR_LINES)
+        assert not found["clipped"], found
+        assert not [one for one in found["starts"] if one == "、"], found
+        assert len(found["starts"]) > 1, found
+
+
+# Whether the line or a part of it overflows, and the first character of each
+# of its laid-out lines.
+CREATOR_LINES = """(line) => {
+  const parts = [line, ...line.querySelectorAll("span")];
+  const clipped = parts.some((el) => el.scrollWidth > el.clientWidth + 1 && el.clientWidth > 0)
+    || line.getBoundingClientRect().right > line.closest(".card").getBoundingClientRect().right;
+  const starts = [];
+  let bottom = -Infinity;
+  const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    for (let i = 0; i < node.length; i += 1) {
+      const range = document.createRange();
+      range.setStart(node, i);
+      range.setEnd(node, i + 1);
+      const box = range.getBoundingClientRect();
+      if (box.width === 0) continue;
+      if (box.top >= bottom - 2) starts.push(node.data[i]);
+      bottom = Math.max(bottom, box.bottom);
+    }
+  }
+  return { clipped, starts };
+}"""
+
+
+def test_creators_searched_and_scanned(stack, world, shop_signed_in):
+    """Scenario (client/shopping-pwa: Volume listings name their creators)
+    Searched and scanned: an owned volume's 検索 match, and its scan result
+    online and offline; and a pending copy's card from an online scan."""
+    page = shop_signed_in
+    owned = world["d"]
+    pending = world["e"]
+    with psycopg.connect(stack["dsn"]) as conn:
+        conn.execute("UPDATE 個別資料 SET status = 'shelved' WHERE id = %s", (owned,))
+        conn.execute("UPDATE 個別資料 SET status = 'pending' WHERE id = %s", (pending,))
+        isbns = dict(
+            conn.execute(
+                "SELECT c.id, t.isbn FROM 体現形 AS t "
+                "JOIN 個別資料 AS c ON c.体現形_id = t.id WHERE c.id = ANY (%s)",
+                ([owned, pending],),
+            ).fetchall()
+        )
+    _credit(stack, owned, TWO_CREATORS)
+    _credit(stack, pending, ONE_CREATOR)
+    _fresh(page)
+    _shows(page, [world["a1"]], [owned, pending])
+    _open_search(page)
+    page.fill("#search-input", f"{TITLE}D")
+    match = page.locator('#search-results li[data-source="owned"]')
+    expect(match.locator(".creators")).to_have_text(TWO_SHOWN)
+    _open_scan(page)
+    result = page.locator("#scan-result")
+    with page.expect_request(re.compile(r"/rest/v1/rpc/isbn_lookup")):
+        _type_isbn(page, isbns[owned])
+    expect(result).to_have_attribute("data-kind", "owned")
+    expect(result.locator(".creators")).to_have_text(TWO_SHOWN)
+    _type_isbn(page, isbns[pending])
+    expect(result.locator("article.card .creators")).to_have_text(ONE_SHOWN)
+    page.context.set_offline(True)
+    try:
+        _type_isbn(page, isbns[owned])
+        expect(result).to_have_attribute("data-kind", "owned")
+        expect(result.locator(".creators")).to_have_text(TWO_SHOWN)
+    finally:
+        page.context.set_offline(False)
+
+
+def test_triage_creators(stack, no_candidates, shop_signed_in):
+    """Scenarios (client/triage-page: Candidates name their creators) A new
+    volume of a known series; A folded series; In the detail pane; A new 著作
+    without credits."""
+    page = shop_signed_in
+    isbn = iter(_isbn13(f"9784776{n:05d}") for n in range(50))
+    known, plain, four = (
+        add_candidate(stack, "1", next(isbn), work=f"{TRIAGE_TITLE}作者{name}")
+        for name in ("既知", "不明", "四人")
+    )
+    folded = [
+        add_candidate(
+            stack, str(n), next(isbn), work=f"{TRIAGE_TITLE}作者連載", series="作者試験"
+        )
+        for n in range(1, 42)
+    ]
+    _credit(stack, known, ONE_CREATOR)
+    _credit(stack, four, TWELVE[:4])
+    _credit(stack, folded[0], TWO_CREATORS)
+    page.set_viewport_size({"width": 390, "height": 844})
+    try:
+        _open_triage(page)
+        expect(_candidate_card(page, known).locator(".creators")).to_have_text(
+            ONE_SHOWN
+        )
+        bare = _candidate_card(page, plain)
+        expect(bare.locator(".title")).to_contain_text("作者不明")
+        expect(bare.locator(".isbn")).to_be_visible()
+        expect(bare.locator(".creators")).to_have_count(0)
+        fold = page.locator("#triage-list details.fold", has_text="作者連載")
+        expect(fold.locator("summary .creators")).to_have_text(TWO_SHOWN)
+        expect(_candidate_card(page, four).locator(".more-creators")).to_have_text(
+            "ほか1名"
+        )
+        page.set_viewport_size(SPLIT_VIEWPORT)
+        _candidate_card(page, four).locator(".title").click()
+        pane = page.locator("#triage-detail article.candidate-detail")
+        expect(pane).to_have_attribute("data-copy-id", str(four))
+        expect(pane.locator(".creators")).to_have_text("、".join(TWELVE_SHOWN[:4]))
     finally:
         page.set_viewport_size(SHOP_VIEWPORT)
 

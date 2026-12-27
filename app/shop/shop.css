@@ -635,6 +635,50 @@ select {
   content: " ·";
 }
 
+/* The creators (show-creators D4): each with its reading on one line where
+   they fit, else broken before the reading, and inside either only when it
+   alone is wider than the card. A 「、」 ends its creator, so no line starts
+   with one. */
+.creators {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.creators:focus {
+  outline: none;
+}
+
+.creators :is(.creator, .name, .reading) {
+  display: inline-block;
+  max-width: 100%;
+}
+
+/* The sheet and 新刊's detail pane set their lines at full size. */
+:is(#edit-sheet, #triage-detail) .creators {
+  font-size: inherit;
+}
+
+/* 「ほか9名」 reads as part of the line; its hit box reaches above and below
+   it to 44 px, as a chip's does (client/app-design). */
+.creators .more-creators {
+  position: relative;
+  min-width: 44px;
+  min-height: 0;
+  border: 0;
+  padding: 0;
+  background: none;
+  color: var(--accent-text);
+  font: inherit;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.creators .more-creators::after {
+  content: "";
+  position: absolute;
+  inset: min(0px, (100% - var(--control-height)) / 2) 0;
+}
+
 /* An identifier never breaks (ui-audit-rules D3). Muted, in regular
    weight: the title is read first (shop-native-chrome D9). */
 .card .isbn {

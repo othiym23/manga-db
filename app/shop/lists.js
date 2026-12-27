@@ -12,6 +12,7 @@ import {
   photoUrl,
 } from "./cache.js";
 import { amazonMark } from "./cover.js";
+import { addCreators } from "./creators.js";
 import { applyLabels, t } from "./i18n.js";
 
 // The statuses each preset lists. `in cart` copies stay in every preset
@@ -633,6 +634,7 @@ export function renderCard(row, { list = false, named = [] } = {}) {
     name.textContent = head;
     titleLine.replaceChildren(name, keep);
   }
+  addCreators(card, row);
   setStatus(card, row.status, list);
   setCartButton(card, row.status);
   editable(card);

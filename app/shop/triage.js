@@ -9,6 +9,7 @@ import { coverOf, imageSrc, markOf, snapshot } from "./cache.js";
 import { foldGroup, orderCandidates, releaseLabel, volumeRange } from "./candidates.js";
 import { labelOf } from "./cart.js";
 import { amazonImg, amazonMark } from "./cover.js";
+import { addCreators } from "./creators.js";
 import { applyLabels, currentLang, t } from "./i18n.js";
 import { all, get, put } from "./idb.js";
 import { seriesHeading, titleWithVolume } from "./lists.js";
@@ -383,6 +384,7 @@ function renderFold(fold) {
   const count = document.createElement("p");
   count.className = "fold-count";
   body.append(title, range, count);
+  addCreators(body, fold.rows[0]); // one 著作's, so the first one's
   summary.append(body);
   details.append(summary);
   foldRows.set(details, [...fold.rows]);
@@ -498,6 +500,7 @@ function renderCard(row) {
   const card = $("#candidate-card").content.firstElementChild.cloneNode(true);
   card.dataset.copyId = row["個別資料_id"];
   fillFields(card, row);
+  addCreators(card, row);
   addImages(card, row);
   applyLabels(card);
   cardRows.set(card, row);
@@ -510,6 +513,7 @@ function renderDetail(row) {
   const node = $("#candidate-detail").content.firstElementChild.cloneNode(true);
   node.dataset.copyId = row["個別資料_id"];
   fillFields(node, row);
+  addCreators(node, row, { all: true });
   // Undated, the line reads 「発売日未定」 alone.
   if (node.querySelector(".release .undated")) node.querySelector(".release .label").remove();
   addImages(node, row);
