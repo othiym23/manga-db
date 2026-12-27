@@ -2,54 +2,62 @@
 
 ## ADDED Requirements
 
-### Requirement: An ISBN with no copy can be put in the cart
+### Requirement: An add waiting for the worker can be acted on
 
-A lookup result for an ISBN that has no copy SHALL offer 「カゴに入れる」,
-whether the ISBN is not tracked, waiting to be added, or recorded with no copy
-(owner, 2026-12-27: "I should be able to add a scanned ISBN to the shopping cart
-before the worker has looked it up"). Tapping it SHALL put the ISBN on the 会計
-board as an ISBN-only line, asking nothing, online and offline, and SHALL write
-nothing to the database until the purchase is recorded. The result SHALL stay on
-show with 「カゴの中 ✓」 as pressed, and SHALL NOT offer 「追加」 while the ISBN
-is in the cart. Tapping 「カゴの中 ✓」 SHALL take the ISBN's newest line off the
-board. An untracked result SHALL still offer 「追加」 while the ISBN is not in
-the cart.
+A lookup result that reads 「追加待ち」 SHALL offer the add's status, as
+追加した資料 does, with its present status pressed and changeable through the
+offline write queue, and 「カゴに入れる」 (owner, 2026-12-27: "the … buttons,
+including add to cart, on the 'waiting to add' entries"). An add with an ISBN
+that the worker has not yet looked up SHALL offer 「カゴに入れる」 in 新刊's
+追加した資料 too. Tapping it SHALL put the ISBN on the 会計 board as an
+ISBN-only line, asking nothing, online and offline, and SHALL NOT change the
+add. The result or row SHALL stay on show with 「カゴの中 ✓」 as pressed.
+Tapping
+「カゴの中 ✓」 SHALL take the ISBN's newest line off the board. An add made by a
+purchase SHALL offer neither the status nor the cart.
 
-#### Scenario: An untracked ISBN put in the cart
-
-- **WHEN** the owner scans an ISBN that no 体現形 or add has, and taps
-  「カゴに入れる」
-- **THEN** the result stays on show with 「カゴの中 ✓」 and no 「追加」,
-  the 会計
-  board has one ISBN-only line for it, and no add is queued
-
-#### Scenario: An ISBN waiting for the worker put in the cart
+#### Scenario: A waiting add put in the cart from its scan result
 
 - **WHEN** the owner taps 「追加」 on an untracked ISBN, and taps
   「カゴに入れる」 on the 「追加待ち」 result before the worker has processed
   the add
-- **THEN** the board has one ISBN-only line for it, and the add is still
-  `queued`
+- **THEN** the result stays on show with 「カゴの中 ✓」, the board has one
+  ISBN-only line for the ISBN, and the add is still `queued`
 
-#### Scenario: A recorded volume with no copy put in the cart
+#### Scenario: A waiting add put in the cart from 新刊
 
-- **WHEN** the owner scans the ISBN of a 体現形 that has no copy, and taps
-  「カゴに入れる」
-- **THEN** the board has one ISBN-only line for it, with its title
+- **WHEN** an add with an ISBN is waiting for the worker, and the owner taps
+  「カゴに入れる」 on it in 追加した資料
+- **THEN** its row shows 「カゴの中 ✓」, and the board has one ISBN-only line
+  for the ISBN
 
-#### Scenario: Put in the cart offline and bought
+#### Scenario: Status changed from the scan result
 
-- **WHEN** the owner, offline, puts an untracked ISBN in the cart from its
-  result, records the purchase, and later has a network
-- **THEN** the server has one purchase with one line, linked to a `queued` add
-  with that ISBN
+- **WHEN** the owner scans an ISBN whose add is waiting as `want`, and taps
+  「調査中」 on the result
+- **THEN** the add's status on the server is `research`, and 追加した資料 shows
+  it as 「調査中」
+
+#### Scenario: Put in the cart offline
+
+- **WHEN** the owner, offline, adds an untracked ISBN and
+  taps 「カゴに入れる」 on its 「追加待ち」 result
+- **THEN** the board has one ISBN-only line for it, and the add waits to be sent
 
 #### Scenario: Taken out again
 
-- **WHEN** the owner taps 「カゴの中 ✓」 on the result of an untracked ISBN with
+- **WHEN** the owner taps 「カゴの中 ✓」 on the result of a waiting ISBN with
   one line on the board
-- **THEN** the board has no line for it, the result reads 「未登録」 again with
-  「カゴに入れる」 and 「追加」, and nothing is queued
+- **THEN** the board has no line for it, the result reads 「追加待ち」 again
+  with
+  「カゴに入れる」, and the add is still `queued`
+
+#### Scenario: A bought add offers nothing
+
+- **WHEN** the owner scans an ISBN whose add was made by a recorded purchase and
+  is waiting for the worker
+- **THEN** the result reads 「追加待ち」, with no status choice and no
+  「カゴに入れる」
 
 ### Requirement: An ISBN-only line gives way to its copy
 

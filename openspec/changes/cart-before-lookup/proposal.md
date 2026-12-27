@@ -6,54 +6,46 @@ schema change, and a few decisions rather than an architecture.
 ## Why
 
 The owner, 2026-12-27: "I should be able to add a scanned ISBN to the shopping
-cart before the worker has looked it up."
+cart before the worker has looked it up", then, on the first draft: "this one is
+lower priority now that ai remembered the scan to add functionality on the
+checkout view. what I specifically want to add is the int by buttons, including
+add to cart, on the “waiting to add” entries".
 
-In a shop, a scan is often of a book the database has never seen. Today that
-result can't lead to the cart:
-
-- 「未登録」 offers only 「追加」, which queues a lookup;
-- 「追加待ち」, shown until the worker answers, offers nothing;
-- 「カゴに入れる」 appears only once the worker has made the volume and its
-  copy. Offline, or when the add is kept for the owner, that isn't during the
-  shopping trip.
-
-The one way round it is to open 会計 and scan the book again with 「＋
-スキャンして追加」. That works because the board already keeps ISBN-only lines,
-offline too, and recording a purchase already accepts an ISBN no record has: it
-queues the lookup, linked to the purchase. The scan result just doesn't offer
-it.
+An ISBN added from a scan reads 「追加待ち」 until the worker answers, and
+offers nothing meanwhile: neither a cart button nor the add's status. In
+新刊's 追加した資料 the same add has its status buttons but no way to the cart.
+「＋ スキャンして追加」 on 会計 does take the ISBN, by scanning the book again.
 
 ## What Changes
 
-- **「カゴに入れる」 on a result with no copy:** 「未登録」, 「追加待ち」 and
-  「記録あり（リスト外）」. It puts the ISBN on the 会計 board as an ISBN-only
-  line, online or offline, and writes nothing to the database until the purchase
-  is recorded.
-- **The result stays on screen,** as a wanted book's does. Its band reads
-  「カゴの中」 and its button 「カゴの中 ✓」, and a second tap takes the book
-  out again. Scanning the ISBN again shows the same.
-- **The line gives way to the copy when the answer arrives.** If the owner had
-  also tapped 「追加」, the worker makes a `want` copy while the ISBN is in the
-  cart. The board's line then becomes that copy, `in cart`, with its place and
-  its typed price kept. Otherwise the shopping list would offer the same book
-  again, and buying it twice would record a 複本.
+- **A 「追加待ち」 scan result gets its buttons:** the add's status (買いたい,
+  購入保留中, 調査中), which can be changed there, and 「カゴに入れる」.
+- **An add still waiting for the worker gets 「カゴに入れる」 in 新刊's
+  追加した資料 too,** beside the status buttons it has.
+- **「カゴに入れる」 puts the ISBN on the 会計 board** as an ISBN-only line,
+  online or offline. The result or row stays on screen with 「カゴの中 ✓」, and
+  a second tap takes the book out again.
+- **The line gives way to the copy when the worker answers.** The add becomes a
+  copy while its ISBN is in the cart. The board's line then becomes that copy,
+  `in cart`, with its place and its typed price kept. Otherwise the shopping
+  list would offer the same book again, and buying it twice would record a 複本.
 
 ## Non-goals
 
-- A title for an ISBN the device doesn't know. The line shows its ISBN and
-  「新規」, as board lines do now.
-- 491 magazine codes, which already have 「カゴに入れる」 where an issue can be
-  created.
-- Owned volumes, which keep their confirmation and go to 会計.
+- 「カゴに入れる」 on 「未登録」 and 「記録あり（リスト外）」 results, which the
+  first draft had. 「追加」 makes a 「未登録」 result a 「追加待ち」 one.
+- Withdrawing an add the worker hasn't looked up: the server refuses it.
+- Adds waiting on the owner (要確認), which have their own actions.
+- Adds with no ISBN, and a title for an ISBN the device doesn't know.
 - The worker's timing, and the order of NDL lookups (#254).
 
 ## Impact
 
-- `app/shop/scan.js`, `app.js` and `cart.js`; `sw.js`'s version. The labels
-  exist already.
+- `app/shop/scan.js`, `adds.js`, `app.js` and `cart.js`; `sw.js`'s version. The
+  labels exist already.
 - Stack tests in WebKit for the scenarios.
 - Specs: `client/shopping-pwa`, 2 requirements added and 2 modified. No
   migration, no change to `record_purchase` or the worker.
 - Relies on ADR-003 (the shop app) and on the specs catalog/purchases (ISBN
-  lines) and catalog/volume-drafts (bought adds). No new Japanese identifiers.
+  lines) and catalog/volume-drafts (adds). No new Japanese identifiers.
 - Deploying needs `deploy:sync` from the owner's laptop.

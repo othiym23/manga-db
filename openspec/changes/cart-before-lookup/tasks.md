@@ -3,12 +3,13 @@
 Tests first: each group's stack tests (WebKit) are written and seen to fail
 before the code. One PR.
 
-## 1. The scan result
+## 1. The buttons
 
-- [ ] 1.1 Tests: every scenario of "An ISBN with no copy can be put in the cart"
-      and "In the cart before it is looked up".
-- [ ] 1.2 `scan.js`, `app.js`: 「カゴに入れる」 and 「カゴの中 ✓」 on a result
-      with no copy, and the verdict read from the board (design D1 to D3).
+- [ ] 1.1 Tests: every scenario of "An add waiting for the worker can be acted
+      on" and "In the cart before it is looked up".
+- [ ] 1.2 `scan.js`, `adds.js`, `app.js`: the status choice and the cart button
+      on a 「追加待ち」 result, the cart button on a waiting add's row, and the
+      verdict read from the board (design D1 to D3).
 
 ## 2. The line becomes the copy
 

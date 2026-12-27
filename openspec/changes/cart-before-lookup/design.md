@@ -5,25 +5,21 @@ Short design for the light path.
 ## Decisions
 
 **D1. The cart holds an ISBN-only line, and nothing is sent.** The button calls
-`addBoardIsbn`, as 「＋ スキャンして追加」 does for an unknown ISBN.
-`record_purchase` queues the add at checkout, bought on its line.
+`addBoardIsbn`, as 「＋ スキャンして追加」 does for an unknown ISBN. The add
+itself is untouched and goes on waiting for the worker.
 
-- _Rejected: also queue a `want` add on the tap._ The title might arrive before
-  checkout, but a book put back on the shelf would stay on the want list. The
-  owner can still tap 「追加」 first to get both.
-
-**D2. The result stays on show.** After the tap, `refreshResult` redraws it from
-the board's lines, so the owner can scan the next book. A listed copy's button
-works this way.
+**D2. The result or row stays on show,** redrawn from the board's lines, so the
+owner can go on to the next book. A listed copy's button works this way.
 
 - _Rejected: open 会計,_ as the owned and magazine results do. Those come after
-  a question or at the till; this one is tapped at the shelf, book after book.
+  a question; this one is tapped at the shelf, book after book.
 
-**D3. 「カゴの中」 is read from the board.** `renderVolume` is told how many
-lines the ISBN has. With one or more, and no copy, the verdict is 「カゴの中」,
-the button is pressed, and 「追加」 and its status choice are hidden, so the
-pressed button is the only filled control. A tap removes the newest line of the
-ISBN. A second copy is added at the board, which asks first, as now.
+**D3. One set of controls for both places.** The scan result finds the ISBN's
+open add (`shop_add_state` online; the snapshot and the device's own adds
+offline) and draws the status choice that 追加した資料's rows have, with the
+same handler (`setAddStatus`). 「カゴの中 ✓」 is read from the board: pressed
+while the ISBN has a line. A tap removes the newest one. A bought add gets no
+controls: its status is fixed, and the book is already paid for.
 
 **D4. A line becomes its copy on refresh.** After a sync refreshes the snapshot,
 each ISBN-only line whose ISBN now has a cartable copy (`boardCopy`, the rule
