@@ -73,12 +73,18 @@ None.
   and 版表示.
 - **Japanese identifiers:** none new.
 - **Other active changes:** `cart-before-lookup` (#548) also adds buttons to a
-  「追加待ち」 result. The two modify no requirement in common.
+  「追加待ち」 result. `delete-duplicate-copies` (#552) also changes the card
+  editor and write queue. None of the three modifies a requirement another does;
+  whichever merges later rebases.
 
 ## Non-goals
 
-- **Merging or deleting duplicate volumes and copies,** a separate request of
-  the owner's. When the ISBN is on another volume, this change only says so.
+- **Merging or deleting duplicates** (#552, change `delete-duplicate-copies`).
+  When a barcode add has already made a second record with the scanned ISBN,
+  this change only names it. That pair is a duplicate, and #552 resolves it.
+- **Stopping the worker from making such a pair** (#560). It adds a second
+  体現形 when a scanned ISBN differs from the volume's. Matching from the scan
+  avoids this, but an add made with 「追加」 can still do it.
 - **ガレット and other 同人誌,** whose 458 JAN has nowhere to be stored yet
   (#305), and magazine issues, which carry a 491 code.
 - **Emptying an ISBN.** The field takes a new number, not a blank. So two
